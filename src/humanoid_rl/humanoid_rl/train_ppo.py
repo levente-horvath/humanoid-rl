@@ -143,3 +143,7 @@ def main() -> None:
         "reward_terms": info["reward_terms"],
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
