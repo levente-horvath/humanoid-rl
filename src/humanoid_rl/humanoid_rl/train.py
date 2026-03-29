@@ -14,6 +14,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=500, help="Number of env steps to run.")
     parser.add_argument("--seed", type=int, default=0, help="Random seed for reset and actions.")
     parser.add_argument(
+        "--command-x",
+        type=float,
+        default=0.0,
+        help="Target forward velocity command in m/s.",
+    )
+    parser.add_argument(
+        "--command-yaw",
+        type=float,
+        default=0.0,
+        help="Target yaw rate command in rad/s.",
+    )
+    parser.add_argument(
+        "--sample-command",
+        action="store_true",
+        help="Sample the commanded forward velocity and yaw rate from the env ranges.",
+    )
+    parser.add_argument(
         "--policy",
         choices=("random", "zero"),
         default="random",
@@ -49,7 +66,14 @@ def main() -> None:
     args = parse_args()
 
     env = HumanoidStandEnv(render_mode="human" if args.render else None)
-    observation, info = env.reset(seed=args.seed)
+    reset_options = {
+        "sample_command": args.sample_command,
+        "command": np.array([args.command_x, args.command_yaw], dtype=np.float64),
+    }
+    if args.sample_command:
+        reset_options.pop("command")
+
+    observation, info = env.reset(seed=args.seed, options=reset_options)
 
     total_reward = 0.0
     final_reward_terms = info["reward_terms"]
@@ -74,6 +98,8 @@ def main() -> None:
                 "torso_height": info["torso_height"],
                 "upright_cosine": info["upright_cosine"],
                 "base_linear_velocity": info["base_linear_velocity"],
+                "yaw_rate": info["yaw_rate"],
+                "command": info["command"],
                 "reward_terms": info["reward_terms"],
             }
         )
@@ -92,6 +118,7 @@ def main() -> None:
     print(f"terminated={info['terminated']}")
     print(f"truncated={info['truncated']}")
     print(f"policy={args.policy}")
+    print(f"command={json.dumps(info['command'])}")
     print(f"total_reward={total_reward:.4f}")
     print(f"torso_height={info['torso_height']:.4f}")
     print(f"upright_cosine={info['upright_cosine']:.4f}")

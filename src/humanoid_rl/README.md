@@ -26,5 +26,7 @@ Or use the repo-local helper:
 Useful rollout options:
 
 - `--policy zero`: hold zero actions to inspect passive stability
+- `--command-x 0.2 --command-yaw 0.0`: run with an explicit forward/yaw command
+- `--sample-command`: randomize the commanded forward velocity and yaw rate at reset
 - `--trace-json /tmp/rollout.json`: dump per-step reward and state diagnostics
 - `--dump-final-observation /tmp/final_obs.json`: dump the final observation vector

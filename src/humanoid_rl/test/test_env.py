@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from humanoid_rl.env import DEFAULT_COMMAND, HumanoidStandEnv
+from humanoid_rl.env import DEFAULT_COMMAND, DEFAULT_COMMAND_BOUNDS, HumanoidStandEnv
 
 
 def test_reset_returns_observation_matching_space() -> None:
@@ -51,4 +51,23 @@ def test_reset_accepts_command_override() -> None:
 
     np.testing.assert_allclose(observation[-2:], command)
     assert info["command"] == command.tolist()
+    env.close()
+
+
+def test_reset_can_sample_command_from_bounds() -> None:
+    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+
+    observation, info = env.reset(seed=7, options={"sample_command": True})
+
+    command = np.asarray(info["command"])
+    assert DEFAULT_COMMAND_BOUNDS["linear_x"][0] <= command[0] <= DEFAULT_COMMAND_BOUNDS["linear_x"][1]
+    assert DEFAULT_COMMAND_BOUNDS["yaw_rate"][0] <= command[1] <= DEFAULT_COMMAND_BOUNDS["yaw_rate"][1]
+    np.testing.assert_allclose(observation[-2:], command)
+    env.close()
+
+
+def test_reward_terms_include_command_tracking() -> None:
+    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    _, info = env.reset(seed=0, options={"command": np.array([0.1, 0.0], dtype=np.float64)})
+    assert "command_tracking" in info["reward_terms"]
     env.close()

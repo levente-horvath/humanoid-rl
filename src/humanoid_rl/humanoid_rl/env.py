@@ -32,6 +32,10 @@ except ImportError:
 
 
 DEFAULT_COMMAND = np.array([0.0, 0.0], dtype=np.float64)
+DEFAULT_COMMAND_BOUNDS = {
+    "linear_x": (-0.3, 0.3),
+    "yaw_rate": (-0.6, 0.6),
+}
 RESET_POSE = np.array(
     [
         0.0,
@@ -58,6 +62,7 @@ class RewardTerms:
     survive: float
     upright: float
     height: float
+    command_tracking: float
     control_cost: float
 
     def as_dict(self) -> dict[str, float]:
@@ -65,12 +70,19 @@ class RewardTerms:
             "survive": self.survive,
             "upright": self.upright,
             "height": self.height,
+            "command_tracking": self.command_tracking,
             "control_cost": self.control_cost,
         }
 
     @property
     def total(self) -> float:
-        return self.survive + self.upright + self.height - self.control_cost
+        return (
+            self.survive
+            + self.upright
+            + self.height
+            + self.command_tracking
+            - self.control_cost
+        )
 
 
 class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
@@ -111,6 +123,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         )
 
         self.command = DEFAULT_COMMAND.copy()
+        self.command_bounds = DEFAULT_COMMAND_BOUNDS.copy()
         self._viewer: Any | None = None
         self._step_count = 0
 
@@ -140,7 +153,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.data.qpos[7:] = RESET_POSE + pose_noise
         self.data.qvel[:] = velocity_noise
         self.data.ctrl[:] = np.zeros(self.joint_count, dtype=np.float64)
-        self.command[:] = np.asarray(options.get("command", DEFAULT_COMMAND), dtype=np.float64)
+        self.command[:] = self._resolve_command(options)
 
         mujoco.mj_forward(self.model, self.data)
         self._step_count = 0
@@ -208,6 +221,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "torso_height": float(self.data.qpos[2]),
             "upright_cosine": float(self._torso_up()[2]),
             "base_linear_velocity": self.data.qvel[:3].copy().tolist(),
+            "yaw_rate": float(self.data.qvel[5]),
             "command": self.command.copy().tolist(),
         }
 
@@ -229,6 +243,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
     def _reward_terms(self, action: np.ndarray) -> RewardTerms:
         torso_height = float(self.data.qpos[2])
         upright_cosine = float(self._torso_up()[2])
+        linear_x_velocity = float(self.data.qvel[0])
+        yaw_rate = float(self.data.qvel[5])
+        velocity_error = linear_x_velocity - float(self.command[0])
+        yaw_rate_error = yaw_rate - float(self.command[1])
+        command_tracking = np.exp(-(2.0 * velocity_error**2 + 0.5 * yaw_rate_error**2))
         control_cost = 0.01 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - 1.0))
 
@@ -236,12 +255,28 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             survive=1.0,
             upright=max(0.0, upright_cosine),
             height=height_score,
+            command_tracking=float(command_tracking),
             control_cost=control_cost,
         )
 
     def _torso_up(self) -> np.ndarray:
         torso_rotation = self.data.xmat[self.base_body_id].reshape(3, 3)
         return torso_rotation[:, 2]
+
+    def _resolve_command(self, options: dict[str, Any]) -> np.ndarray:
+        if "command" in options:
+            return np.asarray(options["command"], dtype=np.float64)
+
+        if options.get("sample_command", False):
+            return np.array(
+                [
+                    self.np_random.uniform(*self.command_bounds["linear_x"]),
+                    self.np_random.uniform(*self.command_bounds["yaw_rate"]),
+                ],
+                dtype=np.float64,
+            )
+
+        return DEFAULT_COMMAND.copy()
 
 
 def _resolve_model_path() -> Path:
