@@ -5,7 +5,9 @@ from typing import Sequence
 import rclpy
 from rclpy.duration import Duration
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import Float64MultiArray, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
@@ -64,8 +66,19 @@ class PolicyNode(Node):
         if len(self._stand_positions) != len(JOINT_NAMES):
             raise ValueError("stand_positions length must match JOINT_NAMES length")
 
+        latched_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         command_topic = str(self.get_parameter("command_topic").value)
         self._publisher = self.create_publisher(JointTrajectory, command_topic, 10)
+        self._status_publisher = self.create_publisher(
+            String,
+            "/humanoid_policy/status",
+            latched_qos,
+        )
+        self._observation_publisher = self.create_publisher(
+            Float64MultiArray,
+            "/humanoid_policy/observation",
+            latched_qos,
+        )
         self._joint_state_sub = self.create_subscription(
             JointState,
             "/joint_states",
@@ -84,6 +97,7 @@ class PolicyNode(Node):
         self._latest_imu: Imu | None = None
         self._published_once = False
         self._last_wait_reason = ""
+        self._last_status = ""
 
     def _handle_joint_state(self, msg: JointState) -> None:
         self._latest_joint_state = msg
@@ -94,12 +108,15 @@ class PolicyNode(Node):
     def _publish_command(self) -> None:
         wait_reason = self._readiness_reason()
         if wait_reason is not None:
+            self._publish_status(wait_reason)
             if wait_reason != self._last_wait_reason:
                 self.get_logger().info(wait_reason)
                 self._last_wait_reason = wait_reason
             return
 
         self._last_wait_reason = ""
+        self._publish_status("active")
+        self._publish_observation()
         command = JointTrajectory()
         command.joint_names = JOINT_NAMES
 
@@ -126,6 +143,45 @@ class PolicyNode(Node):
         if missing:
             return f"Waiting for expected joints in /joint_states: {', '.join(missing)}"
         return None
+
+    def _publish_status(self, status: str) -> None:
+        if status == self._last_status:
+            return
+        self._last_status = status
+        msg = String()
+        msg.data = status
+        self._status_publisher.publish(msg)
+
+    def _publish_observation(self) -> None:
+        assert self._latest_joint_state is not None
+        if self._latest_imu is None:
+            return
+
+        joint_index = {name: index for index, name in enumerate(self._latest_joint_state.name)}
+        positions = []
+        velocities = []
+        for joint_name in JOINT_NAMES:
+            index = joint_index[joint_name]
+            positions.append(float(self._latest_joint_state.position[index]))
+            velocities.append(float(self._latest_joint_state.velocity[index]))
+
+        imu = self._latest_imu
+        msg = Float64MultiArray()
+        msg.data = [
+            *positions,
+            *velocities,
+            float(imu.orientation.x),
+            float(imu.orientation.y),
+            float(imu.orientation.z),
+            float(imu.orientation.w),
+            float(imu.angular_velocity.x),
+            float(imu.angular_velocity.y),
+            float(imu.angular_velocity.z),
+            float(imu.linear_acceleration.x),
+            float(imu.linear_acceleration.y),
+            float(imu.linear_acceleration.z),
+        ]
+        self._observation_publisher.publish(msg)
 
 
 def _missing_joints(observed: Sequence[str], expected: Sequence[str]) -> list[str]:
