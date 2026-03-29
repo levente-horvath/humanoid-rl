@@ -14,7 +14,7 @@ setup(
         (f"share/{package_name}/models", ["models/humanoid.xml"]),
     ],
     install_requires=["setuptools"],
-    scripts=["scripts/train"],
+    scripts=["scripts/train", "scripts/train_ppo"],
     zip_safe=True,
     maintainer="TODO",
     maintainer_email="todo@example.com",
