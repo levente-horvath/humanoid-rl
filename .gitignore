@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Build outputs
+build/
+install/
+log/
+dist/
+*.egg-info/
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+
+# MuJoCo / training artifacts
+artifacts/
+checkpoints/
+wandb/
+videos/
+

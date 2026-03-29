@@ -40,3 +40,4 @@ The key rule is to keep the observation and action semantics aligned across trai
 7. ROS 2 policy deployment and cross-simulator validation
 
 See [docs/plan.md](/Users/leventehorvath/repos/humanoid-rl/docs/plan.md) for the detailed roadmap.
+See [docs/packages.md](/Users/leventehorvath/repos/humanoid-rl/docs/packages.md) for the Phase 0 workspace layout.
