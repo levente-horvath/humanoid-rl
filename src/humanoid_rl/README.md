@@ -24,6 +24,13 @@ Or use the repo-local helper:
 ./scripts/run_phase3_smoke.sh --steps 500 --seed 0
 ```
 
+Environment and stack checks:
+
+```bash
+source ./scripts/source_env.sh
+./scripts/verify_stack.sh
+```
+
 Minimal PPO training:
 
 ```bash

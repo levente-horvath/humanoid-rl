@@ -10,3 +10,8 @@ Current contents:
 - `scripts/send_stand_pose.py`: example trajectory command publisher for the humanoid
 
 The `sim_with_policy.launch.py` flow also exposes `/humanoid_policy/status` and `/humanoid_policy/observation` for runtime inspection, and accepts `/humanoid_policy/cmd_vel` as the runtime command input.
+
+Repo helpers:
+
+- `scripts/source_env.sh`: source ROS Jazzy, the local workspace overlay, and `.venv` if it exists
+- `scripts/verify_stack.sh`: check that the workspace overlay and baseline RL Python modules resolve correctly
