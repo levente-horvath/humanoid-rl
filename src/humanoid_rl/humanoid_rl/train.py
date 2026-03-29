@@ -125,3 +125,7 @@ def main() -> None:
     print(f"torso_height={info['torso_height']:.4f}")
     print(f"upright_cosine={info['upright_cosine']:.4f}")
     print(f"reward_terms={json.dumps(final_reward_terms, sort_keys=True)}")
+
+
+if __name__ == "__main__":
+    main()

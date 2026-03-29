@@ -18,7 +18,8 @@ source .venv/bin/activate
 ros2 run humanoid_rl train --steps 500 --seed 0
 ```
 
-Or use the repo-local helper:
+For repo-local development, prefer the helper script so the RL code runs with the
+project virtualenv interpreter instead of the ROS system Python:
 
 ```bash
 ./scripts/run_phase3_smoke.sh --steps 500 --seed 0

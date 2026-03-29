@@ -24,4 +24,4 @@ source "${REPO_ROOT}/install/setup.bash"
 source "${REPO_ROOT}/.venv/bin/activate"
 set -u
 
-exec ros2 run humanoid_rl train_ppo "$@"
+exec "${REPO_ROOT}/.venv/bin/python" -m humanoid_rl.train_ppo "$@"
