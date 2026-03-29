@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Sequence
 
 import rclpy
+import numpy as np
+from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -44,6 +46,7 @@ STAND_POSITIONS = [
     0.15,
     0.35,
 ]
+DEFAULT_COMMAND = np.array([0.0, 0.0], dtype=np.float64)
 
 
 class PolicyNode(Node):
@@ -56,6 +59,7 @@ class PolicyNode(Node):
         self.declare_parameter("trajectory_duration", 0.75)
         self.declare_parameter("publish_period", 0.5)
         self.declare_parameter("require_imu", True)
+        self.declare_parameter("cmd_vel_topic", "/humanoid_policy/cmd_vel")
         self.declare_parameter("stand_positions", STAND_POSITIONS)
 
         self._trajectory_duration = float(self.get_parameter("trajectory_duration").value)
@@ -91,10 +95,17 @@ class PolicyNode(Node):
             self._handle_imu,
             10,
         )
+        self._cmd_vel_sub = self.create_subscription(
+            Twist,
+            str(self.get_parameter("cmd_vel_topic").value),
+            self._handle_cmd_vel,
+            10,
+        )
         self._timer = self.create_timer(publish_period, self._publish_command)
 
         self._latest_joint_state: JointState | None = None
         self._latest_imu: Imu | None = None
+        self._command = DEFAULT_COMMAND.copy()
         self._published_once = False
         self._last_wait_reason = ""
         self._last_status = ""
@@ -104,6 +115,9 @@ class PolicyNode(Node):
 
     def _handle_imu(self, msg: Imu) -> None:
         self._latest_imu = msg
+
+    def _handle_cmd_vel(self, msg: Twist) -> None:
+        self._command[:] = [float(msg.linear.x), float(msg.angular.z)]
 
     def _publish_command(self) -> None:
         wait_reason = self._readiness_reason()
@@ -170,6 +184,8 @@ class PolicyNode(Node):
         msg.data = [
             *positions,
             *velocities,
+            float(self._command[0]),
+            float(self._command[1]),
             float(imu.orientation.x),
             float(imu.orientation.y),
             float(imu.orientation.z),

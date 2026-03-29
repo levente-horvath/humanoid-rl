@@ -9,4 +9,4 @@ Current contents:
 - `launch/inspect.launch.py`: Gazebo simulation plus RViz inspection
 - `scripts/send_stand_pose.py`: example trajectory command publisher for the humanoid
 
-The `sim_with_policy.launch.py` flow also exposes `/humanoid_policy/status` and `/humanoid_policy/observation` for runtime inspection.
+The `sim_with_policy.launch.py` flow also exposes `/humanoid_policy/status` and `/humanoid_policy/observation` for runtime inspection, and accepts `/humanoid_policy/cmd_vel` as the runtime command input.
