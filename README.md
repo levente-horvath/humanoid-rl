@@ -28,6 +28,12 @@ The first model baseline is now a minimal humanoid with:
 
 See [docs/joints.md](/Users/leventehorvath/repos/humanoid-rl/docs/joints.md) for the canonical joint contract.
 
+Current simulation status:
+
+- canonical joint contract exists
+- matching URDF and MuJoCo model exist
+- Gazebo Harmonic bringup now includes `ros2_control`, spawn flow, and baseline controllers
+
 ## Planned Packages
 
 - `humanoid_description`: URDF/Xacro, meshes, joint naming, kinematic layout
