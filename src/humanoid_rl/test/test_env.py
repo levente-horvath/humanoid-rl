@@ -3,6 +3,13 @@ from __future__ import annotations
 import numpy as np
 
 from humanoid_rl.env import DEFAULT_COMMAND, DEFAULT_COMMAND_BOUNDS, HumanoidStandEnv
+from humanoid_rl.policy_interface import (
+    JOINT_LIMITS_HIGH,
+    JOINT_LIMITS_LOW,
+    STAND_POSITIONS,
+    build_policy_observation,
+    normalized_action_to_joint_positions,
+)
 
 
 def test_reset_returns_observation_matching_space() -> None:
@@ -81,3 +88,33 @@ def test_observation_includes_foot_contact_channels() -> None:
     np.testing.assert_allclose(observation[-4:-2], np.asarray(info["command"]))
     np.testing.assert_allclose(observation[-2:], np.asarray(info["foot_contacts"]))
     env.close()
+
+
+def test_zero_action_maps_to_nominal_stand_pose() -> None:
+    np.testing.assert_allclose(
+        normalized_action_to_joint_positions(np.zeros_like(STAND_POSITIONS)),
+        STAND_POSITIONS,
+    )
+
+
+def test_action_mapping_respects_joint_limits() -> None:
+    np.testing.assert_allclose(
+        normalized_action_to_joint_positions(np.ones_like(STAND_POSITIONS)),
+        JOINT_LIMITS_HIGH,
+    )
+    np.testing.assert_allclose(
+        normalized_action_to_joint_positions(-np.ones_like(STAND_POSITIONS)),
+        JOINT_LIMITS_LOW,
+    )
+
+
+def test_policy_observation_builder_matches_env_observation_shape() -> None:
+    observation = build_policy_observation(
+        joint_positions=np.zeros_like(STAND_POSITIONS),
+        joint_velocities=np.zeros_like(STAND_POSITIONS),
+        base_quaternion=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
+        base_angular_velocity=np.zeros(3, dtype=np.float64),
+        command=np.array([0.1, -0.2], dtype=np.float64),
+        foot_contacts=np.array([1.0, 0.0], dtype=np.float64),
+    )
+    assert observation.shape == (39,)

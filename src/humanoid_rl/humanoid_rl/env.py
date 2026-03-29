@@ -20,6 +20,12 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 from gymnasium import spaces
+from humanoid_rl.policy_interface import (
+    OBSERVATION_DIM,
+    STAND_POSITIONS,
+    build_policy_observation,
+    normalized_action_to_joint_positions,
+)
 
 try:
     from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
@@ -36,25 +42,7 @@ DEFAULT_COMMAND_BOUNDS = {
     "linear_x": (-0.3, 0.3),
     "yaw_rate": (-0.6, 0.6),
 }
-RESET_POSE = np.array(
-    [
-        0.0,
-        -0.2,
-        0.4,
-        -0.2,
-        0.0,
-        0.0,
-        -0.2,
-        0.4,
-        -0.2,
-        0.0,
-        0.15,
-        0.35,
-        0.15,
-        0.35,
-    ],
-    dtype=np.float64,
-)
+RESET_POSE = STAND_POSITIONS.copy()
 
 
 @dataclass(frozen=True)
@@ -121,11 +109,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             dtype=np.float32,
         )
 
-        obs_dim = self.joint_count * 2 + 4 + 3 + DEFAULT_COMMAND.size + 2
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
-            shape=(obs_dim,),
+            shape=(OBSERVATION_DIM,),
             dtype=np.float64,
         )
 
@@ -171,7 +158,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
-        self.data.ctrl[:] = clipped_action
+        self.data.ctrl[:] = normalized_action_to_joint_positions(clipped_action)
 
         for _ in range(self.frame_skip):
             mujoco.mj_step(self.model, self.data)
@@ -234,20 +221,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         }
 
     def _get_observation(self) -> np.ndarray:
-        joint_positions = self.data.qpos[7:].copy()
-        joint_velocities = self.data.qvel[6:].copy()
-        base_quaternion = self.data.qpos[3:7].copy()
-        base_angular_velocity = self.data.qvel[3:6].copy()
-        foot_contacts = self._foot_contacts()
-        return np.concatenate(
-            [
-                joint_positions,
-                joint_velocities,
-                base_quaternion,
-                base_angular_velocity,
-                self.command,
-                foot_contacts,
-            ]
+        return build_policy_observation(
+            joint_positions=self.data.qpos[7:].copy(),
+            joint_velocities=self.data.qvel[6:].copy(),
+            base_quaternion=self.data.qpos[3:7].copy(),
+            base_angular_velocity=self.data.qvel[3:6].copy(),
+            command=self.command,
+            foot_contacts=self._foot_contacts(),
         )
 
     def _reward_terms(self, action: np.ndarray) -> RewardTerms:

@@ -5,7 +5,7 @@
   <default>
     <joint damping="1.0" armature="0.01" limited="true"/>
     <geom friction="0.9 0.1 0.05" rgba="0.65 0.67 0.70 1"/>
-    <motor ctrllimited="true"/>
+    <position ctrllimited="true"/>
   </default>
 
   <asset>
@@ -89,19 +89,19 @@
   </worldbody>
 
   <actuator>
-    <motor name="left_hip_roll_motor" joint="left_hip_roll_joint" gear="120" ctrlrange="-1 1"/>
-    <motor name="left_hip_pitch_motor" joint="left_hip_pitch_joint" gear="120" ctrlrange="-1 1"/>
-    <motor name="left_knee_pitch_motor" joint="left_knee_pitch_joint" gear="140" ctrlrange="-1 1"/>
-    <motor name="left_ankle_pitch_motor" joint="left_ankle_pitch_joint" gear="80" ctrlrange="-1 1"/>
-    <motor name="left_ankle_roll_motor" joint="left_ankle_roll_joint" gear="80" ctrlrange="-1 1"/>
-    <motor name="right_hip_roll_motor" joint="right_hip_roll_joint" gear="120" ctrlrange="-1 1"/>
-    <motor name="right_hip_pitch_motor" joint="right_hip_pitch_joint" gear="120" ctrlrange="-1 1"/>
-    <motor name="right_knee_pitch_motor" joint="right_knee_pitch_joint" gear="140" ctrlrange="-1 1"/>
-    <motor name="right_ankle_pitch_motor" joint="right_ankle_pitch_joint" gear="80" ctrlrange="-1 1"/>
-    <motor name="right_ankle_roll_motor" joint="right_ankle_roll_joint" gear="80" ctrlrange="-1 1"/>
-    <motor name="left_shoulder_pitch_motor" joint="left_shoulder_pitch_joint" gear="40" ctrlrange="-1 1"/>
-    <motor name="left_elbow_pitch_motor" joint="left_elbow_pitch_joint" gear="30" ctrlrange="-1 1"/>
-    <motor name="right_shoulder_pitch_motor" joint="right_shoulder_pitch_joint" gear="40" ctrlrange="-1 1"/>
-    <motor name="right_elbow_pitch_motor" joint="right_elbow_pitch_joint" gear="30" ctrlrange="-1 1"/>
+    <position name="left_hip_roll_motor" joint="left_hip_roll_joint" kp="180" ctrlrange="-0.5 0.5"/>
+    <position name="left_hip_pitch_motor" joint="left_hip_pitch_joint" kp="200" ctrlrange="-1.4 1.0"/>
+    <position name="left_knee_pitch_motor" joint="left_knee_pitch_joint" kp="220" ctrlrange="-0.1 1.6"/>
+    <position name="left_ankle_pitch_motor" joint="left_ankle_pitch_joint" kp="160" ctrlrange="-0.8 0.6"/>
+    <position name="left_ankle_roll_motor" joint="left_ankle_roll_joint" kp="120" ctrlrange="-0.4 0.4"/>
+    <position name="right_hip_roll_motor" joint="right_hip_roll_joint" kp="180" ctrlrange="-0.5 0.5"/>
+    <position name="right_hip_pitch_motor" joint="right_hip_pitch_joint" kp="200" ctrlrange="-1.4 1.0"/>
+    <position name="right_knee_pitch_motor" joint="right_knee_pitch_joint" kp="220" ctrlrange="-0.1 1.6"/>
+    <position name="right_ankle_pitch_motor" joint="right_ankle_pitch_joint" kp="160" ctrlrange="-0.8 0.6"/>
+    <position name="right_ankle_roll_motor" joint="right_ankle_roll_joint" kp="120" ctrlrange="-0.4 0.4"/>
+    <position name="left_shoulder_pitch_motor" joint="left_shoulder_pitch_joint" kp="80" ctrlrange="-1.2 1.2"/>
+    <position name="left_elbow_pitch_motor" joint="left_elbow_pitch_joint" kp="60" ctrlrange="0 1.6"/>
+    <position name="right_shoulder_pitch_motor" joint="right_shoulder_pitch_joint" kp="80" ctrlrange="-1.2 1.2"/>
+    <position name="right_elbow_pitch_motor" joint="right_elbow_pitch_joint" kp="60" ctrlrange="0 1.6"/>
   </actuator>
 </mujoco>

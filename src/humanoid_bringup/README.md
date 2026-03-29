@@ -9,7 +9,17 @@ Current contents:
 - `launch/inspect.launch.py`: Gazebo simulation plus RViz inspection
 - `scripts/send_stand_pose.py`: example trajectory command publisher for the humanoid
 
-The `sim_with_policy.launch.py` flow also exposes `/humanoid_policy/status` and `/humanoid_policy/observation` for runtime inspection, and accepts `/humanoid_policy/cmd_vel` as the runtime command input.
+The `sim_with_policy.launch.py` flow exposes `/humanoid_policy/status` and `/humanoid_policy/observation`, accepts `/humanoid_policy/cmd_vel`, and can run either the scripted standing policy or a learned PPO checkpoint:
+
+```bash
+ros2 launch humanoid_bringup sim_with_policy.launch.py policy_mode:=learned policy_model_path:=/abs/path/to/model.zip
+```
+
+Or with the repo helper:
+
+```bash
+./scripts/run_sim_with_policy.sh policy_mode:=learned policy_model_path:=/abs/path/to/model.zip
+```
 
 Repo helpers:
 
