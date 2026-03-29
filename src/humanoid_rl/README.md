@@ -7,6 +7,7 @@ Current contents:
 - `models/humanoid.xml`: first MuJoCo humanoid model matching the canonical joint contract
 - `humanoid_rl/env.py`: Gymnasium-compatible standing environment backed by MuJoCo
 - `humanoid_rl/train.py`: rollout smoke-test entry point for inspecting reward terms
+- `humanoid_rl/train_ppo.py`: minimal PPO trainer for the MuJoCo environment
 
 Example usage:
 
@@ -21,6 +22,12 @@ Or use the repo-local helper:
 
 ```bash
 ./scripts/run_phase3_smoke.sh --steps 500 --seed 0
+```
+
+Minimal PPO training:
+
+```bash
+./scripts/run_phase3_ppo.sh --total-timesteps 2048 --model-out artifacts/ppo_humanoid_stand
 ```
 
 Useful rollout options:
@@ -39,3 +46,5 @@ The observation now carries:
 - base angular velocity
 - commanded forward velocity and yaw rate
 - left and right foot contact indicators
+
+The PPO path expects `stable-baselines3` and `torch` to be installed in `.venv`.
