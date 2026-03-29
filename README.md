@@ -20,6 +20,14 @@ This project uses a split-simulator architecture:
 
 The key rule is to keep the observation and action semantics aligned across training and runtime.
 
+The first model baseline is now a minimal humanoid with:
+
+- torso root body
+- two 5-DoF legs
+- two simplified 2-DoF arms
+
+See [docs/joints.md](/Users/leventehorvath/repos/humanoid-rl/docs/joints.md) for the canonical joint contract.
+
 ## Planned Packages
 
 - `humanoid_description`: URDF/Xacro, meshes, joint naming, kinematic layout
