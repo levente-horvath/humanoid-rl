@@ -1,1 +1,42 @@
 # humanoid-rl
+
+Simulation-only humanoid locomotion project built around:
+
+- ROS 2 Jazzy
+- `ros2_control`
+- Gazebo Harmonic
+- MuJoCo
+- PPO-based reinforcement learning
+
+The goal is to train a humanoid to stand, walk, and eventually run in simulation while keeping ROS 2 as the system backbone.
+
+## Architecture
+
+This project uses a split-simulator architecture:
+
+- `Gazebo + ROS 2` for robot integration, controllers, launch flows, TF, and ROS-native tooling
+- `MuJoCo + RL` for efficient humanoid locomotion training
+- `ROS 2 policy runtime` for loading trained policies and exposing them through ROS 2 interfaces
+
+The key rule is to keep the observation and action semantics aligned across training and runtime.
+
+## Planned Packages
+
+- `humanoid_description`: URDF/Xacro, meshes, joint naming, kinematic layout
+- `humanoid_control`: `ros2_control` hardware abstractions, controller configs, limits
+- `humanoid_gazebo`: Gazebo worlds, launch files, simulator-specific integration
+- `humanoid_rl`: MuJoCo environment, reward shaping, PPO training, evaluation
+- `humanoid_policy`: ROS 2 node for policy inference and command publishing
+- `humanoid_bringup`: top-level launch and orchestration
+
+## Delivery Phases
+
+1. Repository scaffolding and workspace layout
+2. Humanoid model definition and naming conventions
+3. Gazebo simulation with `ros2_control`
+4. MuJoCo training environment
+5. PPO baseline for stand and walk
+6. Commanded-speed locomotion and running
+7. ROS 2 policy deployment and cross-simulator validation
+
+See [docs/plan.md](/Users/leventehorvath/repos/humanoid-rl/docs/plan.md) for the detailed roadmap.
