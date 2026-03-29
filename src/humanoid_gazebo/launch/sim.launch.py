@@ -60,6 +60,13 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
     )
 
+    imu_bridge = Node(
+        package="ros_gz_bridge",
+        executable="parameter_bridge",
+        arguments=["/imu@sensor_msgs/msg/Imu@gz.msgs.IMU"],
+        output="screen",
+    )
+
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="true"),
@@ -71,6 +78,7 @@ def generate_launch_description() -> LaunchDescription:
             ),
             rsp,
             gazebo,
+            imu_bridge,
             spawn_robot,
             RegisterEventHandler(
                 OnProcessExit(
