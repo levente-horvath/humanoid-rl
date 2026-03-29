@@ -14,8 +14,8 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    maintainer="TODO",
-    maintainer_email="todo@example.com",
+    maintainer="Levente Horvath",
+    maintainer_email="81264583+levente-horvath@users.noreply.github.com",
     description="ROS 2 runtime package for humanoid policy inference.",
     license="Apache-2.0",
     tests_require=["pytest"],
@@ -25,4 +25,3 @@ setup(
         ],
     },
 )
-
