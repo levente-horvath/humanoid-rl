@@ -45,6 +45,30 @@
     <xacro:box_inertial mass="12.0" x="0.24" y="0.18" z="0.38"/>
   </link>
 
+  <link name="head_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.08"/>
+      </geometry>
+      <material name="torso_blue"/>
+    </visual>
+    <visual>
+      <origin xyz="0.05 0 0.005" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.02 0.09 0.05"/>
+      </geometry>
+      <material name="accent_orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.08"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertial mass="0.7" x="0.16" y="0.16" z="0.16"/>
+  </link>
+
   <link name="left_upper_leg_link">
     <visual>
       <origin xyz="0 0 -0.18" rpy="0 0 0"/>
@@ -331,6 +355,12 @@
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </joint>
 
+  <joint name="head_fixed_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="head_link"/>
+    <origin xyz="0 0 0.29" rpy="0 0 0"/>
+  </joint>
+
   <joint name="left_shoulder_pitch_joint" type="revolute">
     <parent link="base_link"/>
     <child link="left_upper_arm_link"/>
@@ -444,5 +474,14 @@
     <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>$(arg controllers_file)</parameters>
     </plugin>
+  </gazebo>
+
+  <gazebo reference="base_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>true</always_on>
+      <update_rate>200.0</update_rate>
+      <visualize>false</visualize>
+      <topic>imu</topic>
+    </sensor>
   </gazebo>
 </robot>

@@ -5,3 +5,46 @@ Owns MuJoCo environments, training loops, reward definitions, and evaluation.
 Current contents:
 
 - `models/humanoid.xml`: first MuJoCo humanoid model matching the canonical joint contract
+- `humanoid_rl/env.py`: Gymnasium-compatible standing environment backed by MuJoCo
+- `humanoid_rl/train.py`: rollout smoke-test entry point for inspecting reward terms
+- `humanoid_rl/train_ppo.py`: minimal PPO trainer for the MuJoCo environment
+
+Example usage:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+source .venv/bin/activate
+ros2 run humanoid_rl train --steps 500 --seed 0
+```
+
+Or use the repo-local helper:
+
+```bash
+./scripts/run_phase3_smoke.sh --steps 500 --seed 0
+```
+
+Minimal PPO training:
+
+```bash
+./scripts/run_phase3_ppo.sh --total-timesteps 2048 --model-out artifacts/ppo_humanoid_stand
+```
+
+Useful rollout options:
+
+- `--policy zero`: hold zero actions to inspect passive stability
+- `--command-x 0.2 --command-yaw 0.0`: run with an explicit forward/yaw command
+- `--sample-command`: randomize the commanded forward velocity and yaw rate at reset
+- `--trace-json /tmp/rollout.json`: dump per-step reward and state diagnostics
+- `--dump-final-observation /tmp/final_obs.json`: dump the final observation vector
+
+The observation now carries:
+
+- joint positions
+- joint velocities
+- base quaternion
+- base angular velocity
+- commanded forward velocity and yaw rate
+- left and right foot contact indicators
+
+The PPO path expects `stable-baselines3` and `torch` to be installed in `.venv`.

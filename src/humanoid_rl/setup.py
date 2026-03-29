@@ -14,15 +14,11 @@ setup(
         (f"share/{package_name}/models", ["models/humanoid.xml"]),
     ],
     install_requires=["setuptools"],
+    scripts=["scripts/train", "scripts/train_ppo"],
     zip_safe=True,
     maintainer="TODO",
     maintainer_email="todo@example.com",
     description="MuJoCo training environments and RL workflows.",
     license="Apache-2.0",
     tests_require=["pytest"],
-    entry_points={
-        "console_scripts": [
-            "train = humanoid_rl.train:main",
-        ],
-    },
 )
