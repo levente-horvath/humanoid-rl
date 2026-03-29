@@ -80,11 +80,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self,
         frame_skip: int = 5,
         reset_noise_scale: float = 0.02,
+        max_episode_steps: int = 1_000,
         render_mode: str | None = None,
     ) -> None:
         super().__init__()
         self.frame_skip = frame_skip
         self.reset_noise_scale = reset_noise_scale
+        self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
         model_path = _resolve_model_path()
@@ -119,7 +121,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         options: dict[str, Any] | None = None,
     ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
-        del options
+        options = options or {}
 
         mujoco.mj_resetData(self.model, self.data)
 
@@ -138,6 +140,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.data.qpos[7:] = RESET_POSE + pose_noise
         self.data.qvel[:] = velocity_noise
         self.data.ctrl[:] = np.zeros(self.joint_count, dtype=np.float64)
+        self.command[:] = np.asarray(options.get("command", DEFAULT_COMMAND), dtype=np.float64)
 
         mujoco.mj_forward(self.model, self.data)
         self._step_count = 0
@@ -161,7 +164,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         torso_height = float(self.data.qpos[2])
         upright_cosine = float(self._torso_up()[2])
         terminated = torso_height < 0.55 or upright_cosine < 0.2
-        truncated = False
+        truncated = self._step_count >= self.max_episode_steps
 
         if self.render_mode == "human":
             self.render()
@@ -204,6 +207,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "truncated": truncated,
             "torso_height": float(self.data.qpos[2]),
             "upright_cosine": float(self._torso_up()[2]),
+            "base_linear_velocity": self.data.qvel[:3].copy().tolist(),
+            "command": self.command.copy().tolist(),
         }
 
     def _get_observation(self) -> np.ndarray:

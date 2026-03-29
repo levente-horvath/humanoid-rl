@@ -2,6 +2,8 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
+
 from humanoid_rl.env import HumanoidStandEnv
 
 
@@ -11,6 +13,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--steps", type=int, default=500, help="Number of env steps to run.")
     parser.add_argument("--seed", type=int, default=0, help="Random seed for reset and actions.")
+    parser.add_argument(
+        "--policy",
+        choices=("random", "zero"),
+        default="random",
+        help="Action source used during the rollout.",
+    )
     parser.add_argument(
         "--render",
         action="store_true",
@@ -28,6 +36,12 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional JSON file path for the final observation vector.",
     )
+    parser.add_argument(
+        "--trace-json",
+        type=Path,
+        default=None,
+        help="Optional JSON file path for per-step rollout diagnostics.",
+    )
     return parser.parse_args()
 
 
@@ -39,14 +53,30 @@ def main() -> None:
 
     total_reward = 0.0
     final_reward_terms = info["reward_terms"]
+    trace: list[dict[str, object]] = []
 
     for _ in range(args.steps):
-        action = env.np_random.uniform(-1.0, 1.0, size=env.action_space.shape)
-        action *= args.action_scale
+        if args.policy == "random":
+            action = env.np_random.uniform(-1.0, 1.0, size=env.action_space.shape)
+            action *= args.action_scale
+        else:
+            action = np.zeros(env.action_space.shape, dtype=np.float64)
 
         observation, reward, terminated, truncated, info = env.step(action)
         total_reward += reward
         final_reward_terms = info["reward_terms"]
+        trace.append(
+            {
+                "step": info["step_count"],
+                "reward": reward,
+                "terminated": terminated,
+                "truncated": truncated,
+                "torso_height": info["torso_height"],
+                "upright_cosine": info["upright_cosine"],
+                "base_linear_velocity": info["base_linear_velocity"],
+                "reward_terms": info["reward_terms"],
+            }
+        )
 
         if terminated or truncated:
             break
@@ -55,10 +85,13 @@ def main() -> None:
 
     if args.dump_final_observation is not None:
         args.dump_final_observation.write_text(json.dumps(observation.tolist(), indent=2))
+    if args.trace_json is not None:
+        args.trace_json.write_text(json.dumps(trace, indent=2))
 
     print(f"steps_executed={info['step_count']}")
     print(f"terminated={info['terminated']}")
     print(f"truncated={info['truncated']}")
+    print(f"policy={args.policy}")
     print(f"total_reward={total_reward:.4f}")
     print(f"torso_height={info['torso_height']:.4f}")
     print(f"upright_cosine={info['upright_cosine']:.4f}")

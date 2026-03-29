@@ -22,3 +22,9 @@ Or use the repo-local helper:
 ```bash
 ./scripts/run_phase3_smoke.sh --steps 500 --seed 0
 ```
+
+Useful rollout options:
+
+- `--policy zero`: hold zero actions to inspect passive stability
+- `--trace-json /tmp/rollout.json`: dump per-step reward and state diagnostics
+- `--dump-final-observation /tmp/final_obs.json`: dump the final observation vector
