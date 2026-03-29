@@ -16,3 +16,9 @@ source install/setup.bash
 source .venv/bin/activate
 ros2 run humanoid_rl train --steps 500 --seed 0
 ```
+
+Or use the repo-local helper:
+
+```bash
+./scripts/run_phase3_smoke.sh --steps 500 --seed 0
+```
