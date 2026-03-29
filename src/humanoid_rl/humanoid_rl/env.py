@@ -105,6 +105,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.model = mujoco.MjModel.from_xml_path(str(model_path))
         self.data = mujoco.MjData(self.model)
         self.base_body_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
+        self.floor_geom_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        self.left_foot_geom_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_GEOM, "left_foot_geom"
+        )
+        self.right_foot_geom_id = mujoco.mj_name2id(
+            self.model, mujoco.mjtObj.mjOBJ_GEOM, "right_foot_geom"
+        )
 
         self.joint_count = self.model.nu
         self.action_space = spaces.Box(
@@ -114,7 +121,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             dtype=np.float32,
         )
 
-        obs_dim = self.joint_count * 2 + 4 + 3 + DEFAULT_COMMAND.size
+        obs_dim = self.joint_count * 2 + 4 + 3 + DEFAULT_COMMAND.size + 2
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
@@ -223,6 +230,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "base_linear_velocity": self.data.qvel[:3].copy().tolist(),
             "yaw_rate": float(self.data.qvel[5]),
             "command": self.command.copy().tolist(),
+            "foot_contacts": self._foot_contacts().tolist(),
         }
 
     def _get_observation(self) -> np.ndarray:
@@ -230,6 +238,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         joint_velocities = self.data.qvel[6:].copy()
         base_quaternion = self.data.qpos[3:7].copy()
         base_angular_velocity = self.data.qvel[3:6].copy()
+        foot_contacts = self._foot_contacts()
         return np.concatenate(
             [
                 joint_positions,
@@ -237,6 +246,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
                 base_quaternion,
                 base_angular_velocity,
                 self.command,
+                foot_contacts,
             ]
         )
 
@@ -262,6 +272,22 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
     def _torso_up(self) -> np.ndarray:
         torso_rotation = self.data.xmat[self.base_body_id].reshape(3, 3)
         return torso_rotation[:, 2]
+
+    def _foot_contacts(self) -> np.ndarray:
+        left_contact = 0.0
+        right_contact = 0.0
+
+        for contact_index in range(self.data.ncon):
+            contact = self.data.contact[contact_index]
+            geom_pair = {contact.geom1, contact.geom2}
+            if self.floor_geom_id not in geom_pair:
+                continue
+            if self.left_foot_geom_id in geom_pair:
+                left_contact = 1.0
+            if self.right_foot_geom_id in geom_pair:
+                right_contact = 1.0
+
+        return np.array([left_contact, right_contact], dtype=np.float64)
 
     def _resolve_command(self, options: dict[str, Any]) -> np.ndarray:
         if "command" in options:

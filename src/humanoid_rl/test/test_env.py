@@ -13,6 +13,7 @@ def test_reset_returns_observation_matching_space() -> None:
     assert env.observation_space.contains(observation)
     assert info["step_count"] == 0
     assert info["command"] == DEFAULT_COMMAND.tolist()
+    assert info["foot_contacts"] == [0.0, 0.0]
 
     env.close()
 
@@ -49,7 +50,7 @@ def test_reset_accepts_command_override() -> None:
 
     observation, info = env.reset(seed=0, options={"command": command})
 
-    np.testing.assert_allclose(observation[-2:], command)
+    np.testing.assert_allclose(observation[-4:-2], command)
     assert info["command"] == command.tolist()
     env.close()
 
@@ -62,7 +63,7 @@ def test_reset_can_sample_command_from_bounds() -> None:
     command = np.asarray(info["command"])
     assert DEFAULT_COMMAND_BOUNDS["linear_x"][0] <= command[0] <= DEFAULT_COMMAND_BOUNDS["linear_x"][1]
     assert DEFAULT_COMMAND_BOUNDS["yaw_rate"][0] <= command[1] <= DEFAULT_COMMAND_BOUNDS["yaw_rate"][1]
-    np.testing.assert_allclose(observation[-2:], command)
+    np.testing.assert_allclose(observation[-4:-2], command)
     env.close()
 
 
@@ -70,4 +71,13 @@ def test_reward_terms_include_command_tracking() -> None:
     env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
     _, info = env.reset(seed=0, options={"command": np.array([0.1, 0.0], dtype=np.float64)})
     assert "command_tracking" in info["reward_terms"]
+    env.close()
+
+
+def test_observation_includes_foot_contact_channels() -> None:
+    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    observation, info = env.reset(seed=0)
+
+    np.testing.assert_allclose(observation[-4:-2], np.asarray(info["command"]))
+    np.testing.assert_allclose(observation[-2:], np.asarray(info["foot_contacts"]))
     env.close()

@@ -100,6 +100,7 @@ def main() -> None:
                 "base_linear_velocity": info["base_linear_velocity"],
                 "yaw_rate": info["yaw_rate"],
                 "command": info["command"],
+                "foot_contacts": info["foot_contacts"],
                 "reward_terms": info["reward_terms"],
             }
         )
@@ -119,6 +120,7 @@ def main() -> None:
     print(f"truncated={info['truncated']}")
     print(f"policy={args.policy}")
     print(f"command={json.dumps(info['command'])}")
+    print(f"foot_contacts={json.dumps(info['foot_contacts'])}")
     print(f"total_reward={total_reward:.4f}")
     print(f"torso_height={info['torso_height']:.4f}")
     print(f"upright_cosine={info['upright_cosine']:.4f}")

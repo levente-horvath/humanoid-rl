@@ -30,3 +30,12 @@ Useful rollout options:
 - `--sample-command`: randomize the commanded forward velocity and yaw rate at reset
 - `--trace-json /tmp/rollout.json`: dump per-step reward and state diagnostics
 - `--dump-final-observation /tmp/final_obs.json`: dump the final observation vector
+
+The observation now carries:
+
+- joint positions
+- joint velocities
+- base quaternion
+- base angular velocity
+- commanded forward velocity and yaw rate
+- left and right foot contact indicators
