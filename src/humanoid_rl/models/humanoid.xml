@@ -30,6 +30,7 @@
           <joint name="left_knee_pitch_joint" type="hinge" axis="0 1 0" range="-0.1 1.6"/>
           <geom type="capsule" fromto="0 0 0 0 0 -0.36" size="0.04" mass="2.5"/>
           <body name="left_foot_pitch_link" pos="0 0 -0.36">
+            <inertial pos="0 0 0" mass="0.05" diaginertia="1e-4 1e-4 1e-4"/>
             <joint name="left_ankle_pitch_joint" type="hinge" axis="0 1 0" range="-0.8 0.6"/>
             <body name="left_foot_roll_link">
               <joint name="left_ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.4 0.4"/>
@@ -47,6 +48,7 @@
           <joint name="right_knee_pitch_joint" type="hinge" axis="0 1 0" range="-0.1 1.6"/>
           <geom type="capsule" fromto="0 0 0 0 0 -0.36" size="0.04" mass="2.5"/>
           <body name="right_foot_pitch_link" pos="0 0 -0.36">
+            <inertial pos="0 0 0" mass="0.05" diaginertia="1e-4 1e-4 1e-4"/>
             <joint name="right_ankle_pitch_joint" type="hinge" axis="0 1 0" range="-0.8 0.6"/>
             <body name="right_foot_roll_link">
               <joint name="right_ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.4 0.4"/>
@@ -93,4 +95,3 @@
     <motor name="right_elbow_pitch_motor" joint="right_elbow_pitch_joint" gear="30" ctrlrange="-1 1"/>
   </actuator>
 </mujoco>
-

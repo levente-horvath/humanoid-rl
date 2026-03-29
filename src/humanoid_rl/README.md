@@ -5,3 +5,14 @@ Owns MuJoCo environments, training loops, reward definitions, and evaluation.
 Current contents:
 
 - `models/humanoid.xml`: first MuJoCo humanoid model matching the canonical joint contract
+- `humanoid_rl/env.py`: Gymnasium-compatible standing environment backed by MuJoCo
+- `humanoid_rl/train.py`: rollout smoke-test entry point for inspecting reward terms
+
+Example usage:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+source .venv/bin/activate
+ros2 run humanoid_rl train --steps 500 --seed 0
+```
