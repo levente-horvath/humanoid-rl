@@ -55,3 +55,26 @@ Current simulation status:
 
 See [docs/plan.md](/Users/leventehorvath/repos/humanoid-rl/docs/plan.md) for the detailed roadmap.
 See [docs/packages.md](/Users/leventehorvath/repos/humanoid-rl/docs/packages.md) for the Phase 0 workspace layout.
+
+## Ubuntu 24.04 Bootstrap
+
+This workspace targets Ubuntu 24.04 with:
+
+- ROS 2 Jazzy
+- Gazebo Harmonic via the ROS Jazzy `ros_gz` packages
+- `ros2_control` and `gz_ros2_control`
+- a local Python virtualenv for MuJoCo and PPO tooling
+
+Bootstrap the machine and workspace with:
+
+```bash
+./scripts/bootstrap_ubuntu_24_04.sh
+```
+
+Then source the environment before using the workspace:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+source .venv/bin/activate
+```
