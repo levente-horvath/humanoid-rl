@@ -79,3 +79,37 @@ source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 source .venv/bin/activate
 ```
+
+## Full Training Run
+
+The fastest repo-supported way to run the full walking baseline is:
+
+```bash
+./scripts/run_full_training.sh --run-root artifacts/full_training_run
+```
+
+That wrapper performs the recommended sequence:
+
+- `./scripts/verify_stack.sh`
+- focused `pytest` coverage for the RL training and evaluation helpers
+- `./scripts/train_locomotion_baseline.sh`
+- `./scripts/plot_training_run.sh`
+
+The resulting run directory includes the main outputs you need to inspect:
+
+- `artifacts/full_training_run/model.zip`
+- `artifacts/full_training_run/best_checkpoint.json`
+- `artifacts/full_training_run/walking_baseline_summary.json`
+- `artifacts/full_training_run/plots/`
+
+Useful variants:
+
+```bash
+# Faster iteration while you are tuning the workflow itself
+./scripts/run_full_training.sh --skip-tests --skip-plots --total-timesteps 50000
+
+# Reuse the same wrapper but skip the pre-train smoke rollout
+./scripts/run_full_training.sh --skip-smoke
+```
+
+If you want the lower-level commands and artifact details, see `src/humanoid_rl/README.md`.

@@ -35,6 +35,17 @@ source ./scripts/source_env.sh
 ./scripts/verify_stack.sh
 ```
 
+Recommended end-to-end walking run:
+
+```bash
+./scripts/run_full_training.sh --run-root artifacts/full_training_run
+```
+
+That wrapper runs stack verification, the focused RL pytest suite, locomotion
+training, checkpoint selection, fixed-command walking evaluation, and training
+plots in one command. Use `--skip-tests`, `--skip-plots`, or `--skip-verify`
+when you want a faster iteration loop.
+
 Minimal PPO training:
 
 ```bash
@@ -111,6 +122,12 @@ pytest src/humanoid_rl/test/test_evaluate_policy.py \
 ./scripts/evaluate_walking_baseline.sh \
   --model-path artifacts/locomotion_baseline/model.zip \
   --summary-json artifacts/locomotion_baseline/manual_walking_summary.json
+```
+
+If you do not need the manual step-by-step flow, the equivalent one-shot command is:
+
+```bash
+./scripts/run_full_training.sh --run-root artifacts/full_training_run
 ```
 
 Current walking success criteria for this baseline:
