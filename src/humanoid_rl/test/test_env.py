@@ -13,7 +13,13 @@ from humanoid_rl.policy_interface import (
 
 
 def test_reset_returns_observation_matching_space() -> None:
-    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
     observation, info = env.reset(seed=0)
 
     assert observation.shape == env.observation_space.shape
@@ -36,7 +42,13 @@ def test_reset_with_same_seed_is_deterministic() -> None:
 
 
 def test_episode_truncates_at_max_steps() -> None:
-    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=3)
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=3,
+    )
     env.reset(seed=0)
 
     terminated = False
@@ -52,7 +64,13 @@ def test_episode_truncates_at_max_steps() -> None:
 
 
 def test_reset_accepts_command_override() -> None:
-    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
     command = np.array([0.4, -0.2], dtype=np.float64)
 
     observation, info = env.reset(seed=0, options={"command": command})
@@ -63,7 +81,13 @@ def test_reset_accepts_command_override() -> None:
 
 
 def test_reset_can_sample_command_from_bounds() -> None:
-    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
 
     observation, info = env.reset(seed=7, options={"sample_command": True})
 
@@ -75,14 +99,28 @@ def test_reset_can_sample_command_from_bounds() -> None:
 
 
 def test_reward_terms_include_command_tracking() -> None:
-    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
     _, info = env.reset(seed=0, options={"command": np.array([0.1, 0.0], dtype=np.float64)})
     assert "command_tracking" in info["reward_terms"]
+    assert "stability" in info["reward_terms"]
+    assert "pose_regularization" in info["reward_terms"]
     env.close()
 
 
 def test_observation_includes_foot_contact_channels() -> None:
-    env = HumanoidStandEnv(reset_noise_scale=0.0, max_episode_steps=10)
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
     observation, info = env.reset(seed=0)
 
     np.testing.assert_allclose(observation[-4:-2], np.asarray(info["command"]))
@@ -118,3 +156,34 @@ def test_policy_observation_builder_matches_env_observation_shape() -> None:
         foot_contacts=np.array([1.0, 0.0], dtype=np.float64),
     )
     assert observation.shape == (39,)
+
+
+def test_reset_options_can_disable_new_base_and_push_noise() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.05,
+        base_tilt_noise_scale=0.1,
+        push_velocity_scale=0.1,
+        max_episode_steps=10,
+    )
+
+    observation, _ = env.reset(
+        seed=0,
+        options={
+            "base_xy_noise_scale": 0.0,
+            "base_tilt_noise_scale": 0.0,
+            "push_velocity_scale": 0.0,
+        },
+    )
+
+    np.testing.assert_allclose(observation[28:32], np.array([1.0, 0.0, 0.0, 0.0]))
+    env.close()
+
+
+def test_reset_with_base_noise_is_seed_deterministic() -> None:
+    env = HumanoidStandEnv(max_episode_steps=10)
+    observation_a, _ = env.reset(seed=77)
+    observation_b, _ = env.reset(seed=77)
+
+    np.testing.assert_allclose(observation_a, observation_b)
+    env.close()
