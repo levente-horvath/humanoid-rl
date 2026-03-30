@@ -8,6 +8,7 @@ Current contents:
 - `humanoid_rl/env.py`: Gymnasium-compatible standing environment backed by MuJoCo
 - `humanoid_rl/train.py`: rollout smoke-test entry point for inspecting reward terms
 - `humanoid_rl/train_ppo.py`: minimal PPO trainer for the MuJoCo environment
+- `humanoid_rl/policy_interface.py`: shared observation and action contract used by both training and ROS runtime inference
 
 Example usage:
 
@@ -38,6 +39,12 @@ Minimal PPO training:
 ./scripts/run_phase3_ppo.sh --total-timesteps 2048 --model-out artifacts/ppo_humanoid_stand
 ```
 
+Learned runtime bringup:
+
+```bash
+./scripts/run_sim_with_policy.sh policy_mode:=learned policy_model_path:=/abs/path/to/model.zip
+```
+
 Useful rollout options:
 
 - `--policy zero`: hold zero actions to inspect passive stability
@@ -54,5 +61,7 @@ The observation now carries:
 - base angular velocity
 - commanded forward velocity and yaw rate
 - left and right foot contact indicators
+
+The action now represents normalized joint-position targets centered on the nominal standing pose. MuJoCo training and ROS runtime inference both map policy outputs through the same joint-limit-aware conversion.
 
 The PPO path expects `stable-baselines3` and `torch` to be installed in `.venv`.
