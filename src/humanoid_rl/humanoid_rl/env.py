@@ -235,7 +235,6 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             base_quaternion=self.data.qpos[3:7].copy(),
             base_angular_velocity=self.data.qvel[3:6].copy(),
             command=self.command,
-            foot_contacts=self._foot_contacts(),
         )
 
     def _reward_terms(self, action: np.ndarray) -> RewardTerms:

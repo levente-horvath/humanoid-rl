@@ -15,7 +15,9 @@ Runtime modes:
 - `policy_mode=scripted`: publish the nominal standing pose
 - `policy_mode=learned`: load `policy_model_path` as a Stable-Baselines3 PPO checkpoint and run inference from live joint state and IMU data
 
+Learned checkpoints must match the current observation contract. Older checkpoints trained with foot-contact placeholders need to be retrained.
+
 Runtime topics:
 
 - `/humanoid_policy/status`: current runtime readiness state such as waiting for observations or active
-- `/humanoid_policy/observation`: flattened policy input with ordered joint positions, joint velocities, base quaternion, base angular velocity, command inputs, and foot-contact placeholders
+- `/humanoid_policy/observation`: flattened policy input with ordered joint positions, joint velocities, base quaternion, base angular velocity, and command inputs

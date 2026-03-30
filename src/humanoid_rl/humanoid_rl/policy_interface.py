@@ -80,7 +80,7 @@ JOINT_LIMITS_HIGH = np.array(
     dtype=np.float64,
 )
 
-OBSERVATION_DIM = len(JOINT_NAMES) * 2 + 4 + 3 + 2 + 2
+OBSERVATION_DIM = len(JOINT_NAMES) * 2 + 4 + 3 + 2
 
 
 def build_policy_observation(
@@ -90,10 +90,7 @@ def build_policy_observation(
     base_quaternion: np.ndarray,
     base_angular_velocity: np.ndarray,
     command: np.ndarray,
-    foot_contacts: np.ndarray | None = None,
 ) -> np.ndarray:
-    if foot_contacts is None:
-        foot_contacts = np.zeros(2, dtype=np.float64)
     return np.concatenate(
         [
             np.asarray(joint_positions, dtype=np.float64),
@@ -101,7 +98,6 @@ def build_policy_observation(
             np.asarray(base_quaternion, dtype=np.float64),
             np.asarray(base_angular_velocity, dtype=np.float64),
             np.asarray(command, dtype=np.float64),
-            np.asarray(foot_contacts, dtype=np.float64),
         ]
     )
 

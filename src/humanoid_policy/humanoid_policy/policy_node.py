@@ -29,6 +29,7 @@ _add_repo_venv_site_packages()
 
 from humanoid_rl.policy_interface import (  # noqa: E402
     JOINT_NAMES,
+    OBSERVATION_DIM,
     STAND_POSITIONS,
     build_policy_observation,
     normalized_action_to_joint_positions,
@@ -45,8 +46,10 @@ class PolicyNode(Node):
             "command_topic",
             "/joint_trajectory_controller/joint_trajectory",
         )
-        self.declare_parameter("trajectory_duration", 0.75)
-        self.declare_parameter("publish_period", 0.5)
+        # Walking policies need a much faster command stream than the original
+        # standing-oriented defaults to avoid large hold/interpolation gaps.
+        self.declare_parameter("trajectory_duration", 0.04)
+        self.declare_parameter("publish_period", 0.02)
         self.declare_parameter("require_imu", True)
         self.declare_parameter("cmd_vel_topic", "/humanoid_policy/cmd_vel")
         self.declare_parameter("stand_positions", STAND_POSITIONS.tolist())
@@ -240,8 +243,16 @@ class PolicyNode(Node):
                 "stable-baselines3 and torch must be available to run policy_mode=learned"
             ) from exc
 
+        policy = PPO.load(str(policy_path))
+        observation_shape = getattr(policy.observation_space, "shape", ())
+        if observation_shape != (OBSERVATION_DIM,):
+            raise ValueError(
+                "Learned policy observation shape does not match the runtime contract. "
+                "Retrain or export a checkpoint built without foot-contact placeholders."
+            )
+
         self.get_logger().info(f"Loaded learned PPO policy from {policy_path}")
-        return PPO.load(str(policy_path))
+        return policy
 
 
 def _missing_joints(observed: Sequence[str], expected: Sequence[str]) -> list[str]:

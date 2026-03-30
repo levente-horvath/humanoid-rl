@@ -92,10 +92,11 @@ The observation now carries:
 - base quaternion
 - base angular velocity
 - commanded forward velocity and yaw rate
-- left and right foot contact indicators
 
 The action now represents normalized joint-position targets centered on the nominal standing pose. MuJoCo training and ROS runtime inference both map policy outputs through the same joint-limit-aware conversion.
 
 The standing task now uses mildly randomized base pose and push-style reset velocities by default, and the reward also includes stability and pose-regularization terms so evaluation can distinguish a calm stand from a noisy wobble.
+
+The policy observation contract intentionally excludes foot-contact placeholders so MuJoCo training and ROS runtime inference use the same inputs. Retrain learned checkpoints after this change.
 
 The PPO path expects `stable-baselines3` and `torch` to be installed in `.venv`.
