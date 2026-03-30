@@ -44,6 +44,12 @@ Learned runtime bringup:
 ./scripts/run_sim_with_policy.sh policy_mode:=learned policy_model_path:=/abs/path/to/model.zip
 ```
 
+One-command train then run:
+
+```bash
+./scripts/train_and_run_learned_policy.sh --model-out artifacts/ppo_humanoid_stand
+```
+
 Useful rollout options:
 
 - `--policy zero`: hold zero actions to inspect passive stability
