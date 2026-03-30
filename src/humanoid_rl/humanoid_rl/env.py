@@ -226,6 +226,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "yaw_rate": float(self.data.qvel[5]),
             "command": self.command.copy().tolist(),
             "foot_contacts": self._foot_contacts().tolist(),
+            "reset_difficulty": {
+                "base_xy_noise_scale": self.base_xy_noise_scale,
+                "base_tilt_noise_scale": self.base_tilt_noise_scale,
+                "push_velocity_scale": self.push_velocity_scale,
+            },
         }
 
     def _get_observation(self) -> np.ndarray:
@@ -305,6 +310,20 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             )
 
         return DEFAULT_COMMAND.copy()
+
+    def configure_reset_distribution(
+        self,
+        *,
+        base_xy_noise_scale: float | None = None,
+        base_tilt_noise_scale: float | None = None,
+        push_velocity_scale: float | None = None,
+    ) -> None:
+        if base_xy_noise_scale is not None:
+            self.base_xy_noise_scale = float(base_xy_noise_scale)
+        if base_tilt_noise_scale is not None:
+            self.base_tilt_noise_scale = float(base_tilt_noise_scale)
+        if push_velocity_scale is not None:
+            self.push_velocity_scale = float(push_velocity_scale)
 
     def _sample_base_pose(self, options: dict[str, Any]) -> np.ndarray:
         base_xy_noise_scale = float(options.get("base_xy_noise_scale", self.base_xy_noise_scale))

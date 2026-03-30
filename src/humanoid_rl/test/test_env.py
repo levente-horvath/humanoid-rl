@@ -27,6 +27,9 @@ def test_reset_returns_observation_matching_space() -> None:
     assert info["step_count"] == 0
     assert info["command"] == DEFAULT_COMMAND.tolist()
     assert info["foot_contacts"] == [0.0, 0.0]
+    assert info["reset_difficulty"]["base_xy_noise_scale"] == 0.0
+    assert info["reset_difficulty"]["base_tilt_noise_scale"] == 0.0
+    assert info["reset_difficulty"]["push_velocity_scale"] == 0.0
 
     env.close()
 
@@ -186,4 +189,20 @@ def test_reset_with_base_noise_is_seed_deterministic() -> None:
     observation_b, _ = env.reset(seed=77)
 
     np.testing.assert_allclose(observation_a, observation_b)
+    env.close()
+
+
+def test_configure_reset_distribution_updates_info() -> None:
+    env = HumanoidStandEnv(max_episode_steps=10)
+    env.configure_reset_distribution(
+        base_xy_noise_scale=0.02,
+        base_tilt_noise_scale=0.03,
+        push_velocity_scale=0.04,
+    )
+
+    _, info = env.reset(seed=5)
+
+    assert info["reset_difficulty"]["base_xy_noise_scale"] == 0.02
+    assert info["reset_difficulty"]["base_tilt_noise_scale"] == 0.03
+    assert info["reset_difficulty"]["push_velocity_scale"] == 0.04
     env.close()

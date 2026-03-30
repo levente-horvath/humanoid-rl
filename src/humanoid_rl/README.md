@@ -59,6 +59,8 @@ Useful rollout options:
 - `--sample-command`: randomize the commanded forward velocity and yaw rate at reset
 - `--trace-json /tmp/rollout.json`: dump per-step reward and state diagnostics
 - `--dump-final-observation /tmp/final_obs.json`: dump the final observation vector
+- `--base-xy-noise-scale 0.02 --base-tilt-noise-scale 0.1 --push-velocity-scale 0.1`: tune standing reset difficulty
+- `--curriculum --curriculum-switch-fraction 0.5`: start PPO from easier resets, then switch to full difficulty
 
 Useful evaluation outputs:
 
