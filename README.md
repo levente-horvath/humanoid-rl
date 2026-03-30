@@ -33,6 +33,7 @@ Current simulation status:
 - canonical joint contract exists
 - matching URDF and MuJoCo model exist
 - Gazebo Harmonic bringup now includes `ros2_control`, spawn flow, and baseline controllers
+- MuJoCo standing and walking baselines now have reproducible helper workflows, checkpoint selection, and evaluation summaries
 
 ## Planned Packages
 

@@ -179,13 +179,15 @@ Outcome:
 
 Tasks:
 
-- add velocity command inputs
-- extend rewards for forward progress and gait stability
-- evaluate across multiple target speeds
+- keep forward velocity and yaw-rate commands in the shared observation contract
+- extend rewards and reset behavior for forward progress, gait stability, and low-speed command tracking
+- train with a bounded command curriculum before widening the sampled command range
+- evaluate the best checkpoint across multiple fixed walking commands with explicit pass/fail thresholds
 
 Exit criteria:
 
-- policy walks stably at several commanded speeds
+- policy walks stably at several commanded speeds with repeatable success-rate, fall-rate, horizon, and command-tracking metrics
+- cross-simulator playback can remain deferred until MuJoCo walking metrics are consistently passing
 
 ## Phase 6: Running Extension
 

@@ -52,6 +52,8 @@ class RewardTerms:
     height: float
     command_tracking: float
     stability: float
+    forward_progress: float
+    gait_balance: float
     pose_regularization: float
     control_cost: float
     action_smoothness_cost: float
@@ -63,6 +65,8 @@ class RewardTerms:
             "height": self.height,
             "command_tracking": self.command_tracking,
             "stability": self.stability,
+            "forward_progress": self.forward_progress,
+            "gait_balance": self.gait_balance,
             "pose_regularization": self.pose_regularization,
             "control_cost": self.control_cost,
             "action_smoothness_cost": self.action_smoothness_cost,
@@ -76,6 +80,8 @@ class RewardTerms:
             + self.height
             + self.command_tracking
             + self.stability
+            + self.forward_progress
+            + self.gait_balance
             + self.pose_regularization
             - self.control_cost
             - self.action_smoothness_cost
@@ -139,6 +145,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._step_count = 0
         self._previous_action = np.zeros(self.joint_count, dtype=np.float64)
         self._current_targets = RESET_POSE.copy()
+        self._episode_start_xy = np.zeros(2, dtype=np.float64)
+        self._episode_abs_velocity_error_sum = 0.0
+        self._episode_abs_yaw_rate_error_sum = 0.0
+        self._episode_forward_velocity_sum = 0.0
 
     def reset(
         self,
@@ -151,23 +161,27 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         mujoco.mj_resetData(self.model, self.data)
 
-        self.data.qpos[:7] = self._sample_base_pose(options)
+        self.command[:] = self._resolve_command(options)
+        self.data.qpos[:7] = self._sample_base_pose(options, command=self.command)
         pose_noise = self.np_random.uniform(
             low=-self.reset_noise_scale,
             high=self.reset_noise_scale,
             size=self.joint_count,
         )
-        velocity_noise = self._sample_velocity_noise(options)
+        velocity_noise = self._sample_velocity_noise(options, command=self.command)
 
         self.data.qpos[7:] = RESET_POSE + pose_noise
         self.data.qvel[:] = velocity_noise
         self.data.ctrl[:] = RESET_POSE.copy()
-        self.command[:] = self._resolve_command(options)
         self._previous_action.fill(0.0)
         self._current_targets = self.data.qpos[7:].copy()
 
         mujoco.mj_forward(self.model, self.data)
         self._step_count = 0
+        self._episode_start_xy = self.data.qpos[:2].copy()
+        self._episode_abs_velocity_error_sum = 0.0
+        self._episode_abs_yaw_rate_error_sum = 0.0
+        self._episode_forward_velocity_sum = 0.0
 
         observation = self._get_observation()
         info = self._build_info(terminated=False, truncated=False)
@@ -186,6 +200,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         observation = self._get_observation()
         reward_terms = self._reward_terms(clipped_action)
+        linear_x_velocity = float(self.data.qvel[0])
+        yaw_rate = float(self.data.qvel[5])
+        self._episode_abs_velocity_error_sum += abs(linear_x_velocity - float(self.command[0]))
+        self._episode_abs_yaw_rate_error_sum += abs(yaw_rate - float(self.command[1]))
+        self._episode_forward_velocity_sum += linear_x_velocity
         self._previous_action = clipped_action.copy()
 
         torso_height = float(self.data.qpos[2])
@@ -227,6 +246,16 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         reward_terms: RewardTerms | None = None,
     ) -> dict[str, Any]:
         reward_terms = reward_terms or self._reward_terms(np.zeros(self.joint_count, dtype=np.float64))
+        mean_abs_velocity_error = 0.0
+        mean_abs_yaw_rate_error = 0.0
+        mean_forward_velocity = 0.0
+        if self._step_count > 0:
+            mean_abs_velocity_error = self._episode_abs_velocity_error_sum / self._step_count
+            mean_abs_yaw_rate_error = self._episode_abs_yaw_rate_error_sum / self._step_count
+            mean_forward_velocity = self._episode_forward_velocity_sum / self._step_count
+
+        xy_position = self.data.qpos[:2].copy()
+        xy_offset = xy_position - self._episode_start_xy
         return {
             "reward_terms": reward_terms.as_dict(),
             "step_count": self._step_count,
@@ -237,7 +266,18 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "base_linear_velocity": self.data.qvel[:3].copy().tolist(),
             "yaw_rate": float(self.data.qvel[5]),
             "command": self.command.copy().tolist(),
+            "command_bounds": {
+                "linear_x": list(self.command_bounds["linear_x"]),
+                "yaw_rate": list(self.command_bounds["yaw_rate"]),
+            },
             "foot_contacts": self._foot_contacts().tolist(),
+            "x_position": float(xy_position[0]),
+            "y_position": float(xy_position[1]),
+            "forward_distance": float(xy_offset[0]),
+            "lateral_displacement": float(abs(xy_offset[1])),
+            "mean_forward_velocity": float(mean_forward_velocity),
+            "mean_abs_velocity_error": float(mean_abs_velocity_error),
+            "mean_abs_yaw_rate_error": float(mean_abs_yaw_rate_error),
         }
 
     def _get_observation(self) -> np.ndarray:
@@ -258,20 +298,39 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_angular_velocity = self.data.qvel[3:6].copy()
         velocity_error = linear_x_velocity - float(self.command[0])
         yaw_rate_error = yaw_rate - float(self.command[1])
-        command_tracking = np.exp(-(2.0 * velocity_error**2 + 0.5 * yaw_rate_error**2))
+        command_tracking = np.exp(-(3.0 * velocity_error**2 + 0.8 * yaw_rate_error**2))
         control_cost = 0.005 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - 1.0))
+        foot_contacts = self._foot_contacts()
+        support_count = float(np.sum(foot_contacts))
+        command_speed = abs(float(self.command[0])) + 0.5 * abs(float(self.command[1]))
+        moving_command = command_speed > 0.05
         stability = float(
             np.exp(
                 -(
-                    4.0 * linear_y_velocity**2
-                    + 0.6 * float(np.dot(base_angular_velocity, base_angular_velocity))
+                    5.0 * linear_y_velocity**2
+                    + 0.5 * velocity_error**2
+                    + 0.8 * float(np.dot(base_angular_velocity, base_angular_velocity))
                 )
             )
         )
+        direction = np.sign(float(self.command[0]))
+        forward_progress = 0.0
+        if direction != 0.0:
+            forward_progress = float(
+                np.clip(direction * linear_x_velocity, 0.0, abs(float(self.command[0])) + 0.1)
+            )
+            forward_progress *= 0.5
+
+        if moving_command:
+            gait_balance = float(
+                np.exp(-((support_count - 1.0) ** 2)) * np.exp(-2.0 * max(0.0, 1.0 - support_count))
+            )
+        else:
+            gait_balance = 1.0 if support_count >= 1.0 else 0.0
+
         pose_error = self.data.qpos[7:] - RESET_POSE
-        command_magnitude = abs(float(self.command[0])) + 0.5 * abs(float(self.command[1]))
-        pose_weight = float(np.exp(-6.0 * command_magnitude))
+        pose_weight = float(np.exp(-7.5 * command_speed))
         pose_regularization = pose_weight * float(
             np.exp(-2.5 * float(np.mean(np.square(pose_error))))
         )
@@ -283,6 +342,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             height=height_score,
             command_tracking=float(command_tracking),
             stability=stability,
+            forward_progress=forward_progress,
+            gait_balance=gait_balance,
             pose_regularization=pose_regularization,
             control_cost=control_cost,
             action_smoothness_cost=action_smoothness_cost,
@@ -318,6 +379,23 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         return np.array([left_contact, right_contact], dtype=np.float64)
 
+    def set_command_bounds(
+        self,
+        *,
+        linear_x: tuple[float, float],
+        yaw_rate: tuple[float, float],
+    ) -> None:
+        linear_x_bounds = tuple(float(value) for value in linear_x)
+        yaw_rate_bounds = tuple(float(value) for value in yaw_rate)
+        if linear_x_bounds[0] > linear_x_bounds[1]:
+            raise ValueError("linear_x lower bound must not exceed upper bound")
+        if yaw_rate_bounds[0] > yaw_rate_bounds[1]:
+            raise ValueError("yaw_rate lower bound must not exceed upper bound")
+        self.command_bounds = {
+            "linear_x": linear_x_bounds,
+            "yaw_rate": yaw_rate_bounds,
+        }
+
     def _resolve_command(self, options: dict[str, Any]) -> np.ndarray:
         if "command" in options:
             return np.asarray(options["command"], dtype=np.float64)
@@ -333,22 +411,26 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         return DEFAULT_COMMAND.copy()
 
-    def _sample_base_pose(self, options: dict[str, Any]) -> np.ndarray:
+    def _sample_base_pose(self, options: dict[str, Any], *, command: np.ndarray) -> np.ndarray:
         base_xy_noise_scale = float(options.get("base_xy_noise_scale", self.base_xy_noise_scale))
         base_tilt_noise_scale = float(options.get("base_tilt_noise_scale", self.base_tilt_noise_scale))
         x_position = self.np_random.uniform(-base_xy_noise_scale, base_xy_noise_scale)
         y_position = self.np_random.uniform(-base_xy_noise_scale, base_xy_noise_scale)
         roll = self.np_random.uniform(-base_tilt_noise_scale, base_tilt_noise_scale)
         pitch = self.np_random.uniform(-base_tilt_noise_scale, base_tilt_noise_scale)
+        pitch -= 0.04 * float(np.clip(command[0], -0.25, 0.25) / 0.25)
         quaternion = _roll_pitch_to_quaternion(roll, pitch)
         return np.array([x_position, y_position, 1.0, *quaternion], dtype=np.float64)
 
-    def _sample_velocity_noise(self, options: dict[str, Any]) -> np.ndarray:
+    def _sample_velocity_noise(self, options: dict[str, Any], *, command: np.ndarray) -> np.ndarray:
         joint_velocity_noise = self.np_random.uniform(
             low=-self.reset_noise_scale,
             high=self.reset_noise_scale,
             size=self.data.qvel.shape[0],
         )
+        command_velocity_scale = float(options.get("command_velocity_scale", 0.35))
+        joint_velocity_noise[0] += command_velocity_scale * float(command[0])
+        joint_velocity_noise[5] += command_velocity_scale * float(command[1])
         push_velocity_scale = float(options.get("push_velocity_scale", self.push_velocity_scale))
         joint_velocity_noise[0] += self.np_random.uniform(-push_velocity_scale, push_velocity_scale)
         joint_velocity_noise[1] += self.np_random.uniform(-push_velocity_scale, push_velocity_scale)

@@ -16,6 +16,12 @@ def test_summarize_episodes_aggregates_metrics() -> None:
             "total_reward": 250.0,
             "final_torso_height": 0.98,
             "final_upright_cosine": 0.99,
+            "command": [0.2, 0.0],
+            "forward_distance": 1.8,
+            "lateral_displacement": 0.06,
+            "mean_forward_velocity": 0.18,
+            "mean_abs_velocity_error": 0.04,
+            "mean_abs_yaw_rate_error": 0.03,
         },
         {
             "steps_executed": 40,
@@ -24,6 +30,12 @@ def test_summarize_episodes_aggregates_metrics() -> None:
             "total_reward": 80.0,
             "final_torso_height": 0.61,
             "final_upright_cosine": 0.42,
+            "command": [0.1, 0.2],
+            "forward_distance": 0.2,
+            "lateral_displacement": 0.18,
+            "mean_forward_velocity": 0.05,
+            "mean_abs_velocity_error": 0.21,
+            "mean_abs_yaw_rate_error": 0.24,
         },
     ]
 
@@ -43,6 +55,14 @@ def test_summarize_episodes_aggregates_metrics() -> None:
     assert summary["mean_steps_executed"] == 70.0
     assert summary["fall_rate"] == 0.5
     assert summary["success_rate"] == 0.5
+    assert summary["tracking_success_rate"] == 0.5
+    assert summary["mean_forward_distance"] == pytest.approx(1.0)
+    assert summary["mean_lateral_displacement"] == pytest.approx(0.12)
+    assert summary["mean_forward_velocity"] == pytest.approx(0.115)
+    assert summary["mean_abs_velocity_error"] == pytest.approx(0.125)
+    assert summary["mean_abs_yaw_rate_error"] == pytest.approx(0.135)
+    assert summary["mean_abs_command_x"] == pytest.approx(0.15)
+    assert summary["mean_abs_command_yaw"] == pytest.approx(0.1)
 
 
 def test_summarize_episodes_rejects_empty_input() -> None:

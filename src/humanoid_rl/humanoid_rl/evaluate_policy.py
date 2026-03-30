@@ -88,6 +88,22 @@ def summarize_episodes(
     final_upright = [float(episode["final_upright_cosine"]) for episode in episodes]
     falls = [bool(episode["terminated"]) for episode in episodes]
     successes = [bool(episode["truncated"]) and not bool(episode["terminated"]) for episode in episodes]
+    forward_distances = [float(episode.get("forward_distance", 0.0)) for episode in episodes]
+    lateral_displacements = [float(episode.get("lateral_displacement", 0.0)) for episode in episodes]
+    mean_forward_velocities = [float(episode.get("mean_forward_velocity", 0.0)) for episode in episodes]
+    mean_abs_velocity_errors = [
+        float(episode.get("mean_abs_velocity_error", 0.0)) for episode in episodes
+    ]
+    mean_abs_yaw_rate_errors = [
+        float(episode.get("mean_abs_yaw_rate_error", 0.0)) for episode in episodes
+    ]
+    mean_abs_command_x = [abs(float(episode.get("command", [0.0, 0.0])[0])) for episode in episodes]
+    mean_abs_command_yaw = [abs(float(episode.get("command", [0.0, 0.0])[1])) for episode in episodes]
+    tracking_successes = [
+        bool(episode.get("mean_abs_velocity_error", 0.0) <= 0.15)
+        and bool(episode.get("mean_abs_yaw_rate_error", 0.0) <= 0.2)
+        for episode in episodes
+    ]
 
     return {
         "model_path": str(model_path),
@@ -103,6 +119,14 @@ def summarize_episodes(
         "mean_final_upright_cosine": float(np.mean(final_upright)),
         "fall_rate": float(np.mean(falls)),
         "success_rate": float(np.mean(successes)),
+        "tracking_success_rate": float(np.mean(tracking_successes)),
+        "mean_forward_distance": float(np.mean(forward_distances)),
+        "mean_lateral_displacement": float(np.mean(lateral_displacements)),
+        "mean_forward_velocity": float(np.mean(mean_forward_velocities)),
+        "mean_abs_velocity_error": float(np.mean(mean_abs_velocity_errors)),
+        "mean_abs_yaw_rate_error": float(np.mean(mean_abs_yaw_rate_errors)),
+        "mean_abs_command_x": float(np.mean(mean_abs_command_x)),
+        "mean_abs_command_yaw": float(np.mean(mean_abs_command_yaw)),
         "episodes_data": episodes,
     }
 
@@ -175,6 +199,11 @@ def evaluate_model_path(
                 "command": info["command"],
                 "foot_contacts": info["foot_contacts"],
                 "reward_terms": info["reward_terms"],
+                "forward_distance": info["forward_distance"],
+                "lateral_displacement": info["lateral_displacement"],
+                "mean_forward_velocity": info["mean_forward_velocity"],
+                "mean_abs_velocity_error": info["mean_abs_velocity_error"],
+                "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
             }
         )
         env.close()

@@ -109,6 +109,8 @@ def test_reward_terms_include_command_tracking() -> None:
     _, info = env.reset(seed=0, options={"command": np.array([0.1, 0.0], dtype=np.float64)})
     assert "command_tracking" in info["reward_terms"]
     assert "stability" in info["reward_terms"]
+    assert "forward_progress" in info["reward_terms"]
+    assert "gait_balance" in info["reward_terms"]
     assert "pose_regularization" in info["reward_terms"]
     assert "action_smoothness_cost" in info["reward_terms"]
     env.close()

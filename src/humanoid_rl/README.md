@@ -86,6 +86,52 @@ Baseline locomotion run with checkpoints:
 ./scripts/train_locomotion_baseline.sh --run-root artifacts/locomotion_baseline
 ```
 
+The locomotion helper now writes a reproducible walking run directory with:
+
+- `smoke/trace.json`: optional pre-train rollout diagnostics
+- `smoke/final_observation.json`: final policy observation from the smoke rollout
+- `model.zip`: the final PPO checkpoint
+- `checkpoints/`: periodic PPO checkpoints saved during training
+- `evaluation_summary.json`: aggregate metrics for the final checkpoint under the training command mode
+- `checkpoint_rankings.json`: ranked summaries for saved checkpoints
+- `best_checkpoint.json`: the selected checkpoint for walking follow-up evaluation
+- `success_criteria.json`: walking thresholds plus the explicit note that Gazebo playback is deferred
+- `walking_baseline_summary.json`: fixed-command sweep results for the best checkpoint
+
+Suggested walking workflow:
+
+```bash
+source ./scripts/source_env.sh
+./scripts/verify_stack.sh
+pytest src/humanoid_rl/test/test_evaluate_policy.py \
+       src/humanoid_rl/test/test_evaluate_walking_baseline.py \
+       src/humanoid_rl/test/test_training_experiment.py \
+       src/humanoid_rl/test/test_train_locomotion_baseline_script.py -q
+./scripts/train_locomotion_baseline.sh --run-root artifacts/locomotion_baseline --seed 0
+./scripts/evaluate_walking_baseline.sh \
+  --model-path artifacts/locomotion_baseline/model.zip \
+  --summary-json artifacts/locomotion_baseline/manual_walking_summary.json
+```
+
+Current walking success criteria for this baseline:
+
+- `success_rate >= 0.8`
+- `fall_rate <= 0.2`
+- `mean_steps_executed >= 700`
+- `tracking_success_rate >= 0.7`
+- `mean_abs_velocity_error <= 0.15`
+- `mean_abs_yaw_rate_error <= 0.2`
+
+These thresholds are evaluated across the default command sweep:
+
+- `[0.0, 0.0]`
+- `[0.1, 0.0]`
+- `[0.2, 0.0]`
+- `[0.15, 0.15]`
+- `[0.15, -0.15]`
+
+Walking training now uses a sampled-command curriculum by default so the reset command range starts narrower and expands toward the full low-speed walking bounds during the first `50_000` PPO timesteps. Use `--disable-command-curriculum` to compare against a fixed sampled range.
+
 Learned runtime bringup:
 
 ```bash
@@ -116,6 +162,7 @@ Useful evaluation outputs:
 
 - `--summary-json /tmp/eval_summary.json`: dump aggregate checkpoint metrics
 - `--episodes-json /tmp/eval_episodes.json`: dump per-episode metrics for later comparison
+- `--summary-json artifacts/run/walking_baseline_summary.json` on `evaluate_walking_baseline.sh`: dump fixed-command walking sweep results
 - `--ranking-json /tmp/checkpoint_rankings.json`: dump ranked checkpoint summaries
 - `--best-json /tmp/best_checkpoint.json`: dump the single best checkpoint summary
 
@@ -139,7 +186,9 @@ The observation now carries:
 
 The action now represents normalized joint-position targets centered on the nominal standing pose. MuJoCo training and ROS runtime inference both map policy outputs through the same joint-limit-aware conversion.
 
-The task now uses mildly randomized base pose and push-style reset velocities by default, and the reward includes stability, command tracking, command-aware pose regularization, and action smoothness shaping so walking commands are not optimized like a pure standing controller.
+The task now uses mildly randomized base pose and push-style reset velocities by default, and the reward includes stability, command tracking, command-aware pose regularization, and action smoothness shaping so walking commands are not optimized like a pure standing controller. Evaluation summaries now also expose forward distance, lateral displacement, mean forward velocity, and absolute command-tracking errors so walking progress can be judged directly instead of inferred from reward alone.
+
+The locomotion path can expand sampled command bounds with a PPO curriculum before evaluating the best checkpoint against a fixed walking command sweep.
 
 The policy observation contract intentionally excludes foot-contact placeholders so MuJoCo training and ROS runtime inference use the same inputs. Retrain learned checkpoints after this change.
 

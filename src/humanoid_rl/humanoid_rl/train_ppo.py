@@ -6,7 +6,55 @@ import numpy as np
 
 from humanoid_rl.evaluate_policy import summarize_episodes
 from humanoid_rl.env import HumanoidStandEnv
-from humanoid_rl.training_experiment import checkpoint_path
+
+try:
+    from stable_baselines3.common.callbacks import BaseCallback
+except ImportError:
+    class BaseCallback:
+        def __init__(self, *args, **kwargs) -> None:
+            self.model = None
+            self.num_timesteps = 0
+
+
+class CommandCurriculumCallback(BaseCallback):
+    def __init__(
+        self,
+        *,
+        curriculum_timesteps: int,
+        linear_x_start_max: float,
+        linear_x_target_max: float,
+        yaw_rate_start_max: float,
+        yaw_rate_target_max: float,
+    ) -> None:
+        super().__init__()
+        self.curriculum_timesteps = max(int(curriculum_timesteps), 1)
+        self.linear_x_start_max = float(linear_x_start_max)
+        self.linear_x_target_max = float(linear_x_target_max)
+        self.yaw_rate_start_max = float(yaw_rate_start_max)
+        self.yaw_rate_target_max = float(yaw_rate_target_max)
+
+    def _init_callback(self) -> None:
+        self._set_bounds(progress=0.0)
+
+    def _on_step(self) -> bool:
+        progress = min(float(self.num_timesteps) / float(self.curriculum_timesteps), 1.0)
+        self._set_bounds(progress=progress)
+        return True
+
+    def _set_bounds(self, *, progress: float) -> None:
+        if self.model is None:
+            return
+        linear_x_max = self.linear_x_start_max + progress * (
+            self.linear_x_target_max - self.linear_x_start_max
+        )
+        yaw_rate_max = self.yaw_rate_start_max + progress * (
+            self.yaw_rate_target_max - self.yaw_rate_start_max
+        )
+        self.model.get_env().env_method(
+            "set_command_bounds",
+            linear_x=(-linear_x_max, linear_x_max),
+            yaw_rate=(-yaw_rate_max, yaw_rate_max),
+        )
 
 
 def parse_args() -> argparse.Namespace:
@@ -84,6 +132,41 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional JSON path for the aggregated post-train evaluation summary.",
     )
+    parser.add_argument(
+        "--curriculum-timesteps",
+        type=int,
+        default=50_000,
+        help="Timesteps used to expand sampled walking commands to their target bounds.",
+    )
+    parser.add_argument(
+        "--curriculum-start-linear-x-max",
+        type=float,
+        default=0.1,
+        help="Initial sampled forward-speed magnitude used when command curriculum is active.",
+    )
+    parser.add_argument(
+        "--curriculum-target-linear-x-max",
+        type=float,
+        default=0.3,
+        help="Final sampled forward-speed magnitude used when command curriculum is active.",
+    )
+    parser.add_argument(
+        "--curriculum-start-yaw-max",
+        type=float,
+        default=0.2,
+        help="Initial sampled yaw-rate magnitude used when command curriculum is active.",
+    )
+    parser.add_argument(
+        "--curriculum-target-yaw-max",
+        type=float,
+        default=0.6,
+        help="Final sampled yaw-rate magnitude used when command curriculum is active.",
+    )
+    parser.add_argument(
+        "--disable-command-curriculum",
+        action="store_true",
+        help="Keep sampled command bounds fixed instead of expanding them during training.",
+    )
     return parser.parse_args()
 
 
@@ -136,6 +219,11 @@ def _evaluate_model(
                 "command": info["command"],
                 "foot_contacts": info["foot_contacts"],
                 "reward_terms": info["reward_terms"],
+                "forward_distance": info["forward_distance"],
+                "lateral_displacement": info["lateral_displacement"],
+                "mean_forward_velocity": info["mean_forward_velocity"],
+                "mean_abs_velocity_error": info["mean_abs_velocity_error"],
+                "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
             }
         )
         env.close()
@@ -152,7 +240,7 @@ def _evaluate_model(
 def main() -> None:
     try:
         from stable_baselines3 import PPO
-        from stable_baselines3.common.callbacks import CheckpointCallback
+        from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
         from stable_baselines3.common.monitor import Monitor
     except ImportError as exc:
         raise SystemExit(
@@ -175,6 +263,16 @@ def main() -> None:
                 name_prefix="ppo_step",
                 save_replay_buffer=False,
                 save_vecnormalize=False,
+            )
+        )
+    if args.sample_command and not args.disable_command_curriculum:
+        callbacks.append(
+            CommandCurriculumCallback(
+                curriculum_timesteps=args.curriculum_timesteps,
+                linear_x_start_max=args.curriculum_start_linear_x_max,
+                linear_x_target_max=args.curriculum_target_linear_x_max,
+                yaw_rate_start_max=args.curriculum_start_yaw_max,
+                yaw_rate_target_max=args.curriculum_target_yaw_max,
             )
         )
 
@@ -207,7 +305,7 @@ def main() -> None:
     model.learn(
         total_timesteps=args.total_timesteps,
         progress_bar=False,
-        callback=callbacks or None,
+        callback=CallbackList(callbacks) if callbacks else None,
     )
     model.save(str(args.model_out))
     train_env.close()
@@ -256,6 +354,14 @@ def main() -> None:
         "checkpoint_dir": str(args.checkpoint_dir) if args.checkpoint_dir is not None else None,
         "checkpoint_interval": args.checkpoint_interval,
         "eval_episodes": args.eval_episodes,
+        "command_curriculum": {
+            "enabled": bool(args.sample_command and not args.disable_command_curriculum),
+            "curriculum_timesteps": args.curriculum_timesteps,
+            "linear_x_start_max": args.curriculum_start_linear_x_max,
+            "linear_x_target_max": args.curriculum_target_linear_x_max,
+            "yaw_rate_start_max": args.curriculum_start_yaw_max,
+            "yaw_rate_target_max": args.curriculum_target_yaw_max,
+        },
         "evaluation": evaluation_summary,
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
