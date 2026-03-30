@@ -5,8 +5,6 @@ import warnings
 
 import numpy as np
 
-from humanoid_rl.env import HumanoidStandEnv
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -127,6 +125,8 @@ def evaluate_model_path(
     max_steps: int,
     deterministic: bool,
 ) -> dict[str, object]:
+    from humanoid_rl.env import HumanoidStandEnv
+
     warnings.filterwarnings(
         "ignore",
         message="Unable to import Axes3D.*",

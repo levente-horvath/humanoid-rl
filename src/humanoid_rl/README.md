@@ -47,6 +47,39 @@ Baseline standing run with checkpoints:
 ./scripts/train_standing_baseline.sh --run-root artifacts/standing_baseline
 ```
 
+The standing helper now writes a reproducible run directory with:
+
+- `smoke/trace.json`: per-step diagnostics from the pre-train smoke rollout
+- `smoke/final_observation.json`: the final observation vector from the smoke rollout
+- `model.zip`: the final PPO checkpoint
+- `checkpoints/`: periodic PPO checkpoints saved during training
+- `evaluation_summary.json`: aggregated metrics for the final checkpoint
+- `checkpoint_rankings.json`: ranked summaries for the saved checkpoints
+- `best_checkpoint.json`: the checkpoint selected by standing success, fall rate, steps, then reward
+
+Suggested standing workflow:
+
+```bash
+source ./scripts/source_env.sh
+./scripts/verify_stack.sh
+pytest src/humanoid_rl/test/test_evaluate_policy.py \
+       src/humanoid_rl/test/test_select_best_checkpoint.py \
+       src/humanoid_rl/test/test_training_experiment.py \
+       src/humanoid_rl/test/test_train_standing_baseline_script.py -q
+./scripts/train_standing_baseline.sh --run-root artifacts/standing_baseline --seed 0
+./scripts/evaluate_learned_policy.sh \
+  --model-path artifacts/standing_baseline/model.zip \
+  --episodes 10 \
+  --summary-json artifacts/standing_baseline/manual_eval_summary.json
+```
+
+Current standing success criteria for this baseline:
+
+- `success_rate` close to `1.0` over `max_steps=1000`
+- `fall_rate` close to `0.0`
+- `mean_steps_executed` close to the evaluation horizon
+- final torso height and upright cosine staying near the nominal standing posture
+
 Baseline locomotion run with checkpoints:
 
 ```bash
@@ -90,6 +123,11 @@ Useful training outputs:
 
 - `--checkpoint-dir artifacts/run/checkpoints --checkpoint-interval 5000`: save periodic PPO checkpoints
 - `--eval-summary-json artifacts/run/evaluation_summary.json`: dump aggregate metrics for the final checkpoint
+
+Current limitations:
+
+- the full standing workflow still depends on a built ROS 2 workspace plus a project `.venv` containing MuJoCo, Gymnasium, Stable-Baselines3, Torch, and optionally Matplotlib
+- the checked-in tests above validate evaluation, checkpoint-selection, and checkpoint-path logic without requiring MuJoCo or a trained checkpoint, but they do not replace a live MuJoCo standing run
 
 The observation now carries:
 
