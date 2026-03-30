@@ -63,7 +63,7 @@ The same semantic interfaces should exist in both training and runtime:
   - base angular velocity
   - commanded linear velocity
   - commanded yaw rate
-  - contact indicators or equivalent phase/contact signals
+  - contact or phase features are optional and currently deferred so training and runtime share the same minimal baseline observation
 - actions:
   - preferred initial choice: target joint position offsets or target joint positions
   - deferred choice: direct torque control after the baseline is stable
