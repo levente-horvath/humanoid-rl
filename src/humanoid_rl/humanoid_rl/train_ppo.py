@@ -4,7 +4,9 @@ from pathlib import Path
 
 import numpy as np
 
+from humanoid_rl.evaluate_policy import summarize_episodes
 from humanoid_rl.env import HumanoidStandEnv
+from humanoid_rl.training_experiment import checkpoint_path
 
 
 def parse_args() -> argparse.Namespace:
@@ -58,6 +60,30 @@ def parse_args() -> argparse.Namespace:
         default=64,
         help="Hidden layer width for the PPO MLP policy.",
     )
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=None,
+        help="Optional directory where periodic PPO checkpoints will be written.",
+    )
+    parser.add_argument(
+        "--checkpoint-interval",
+        type=int,
+        default=0,
+        help="Checkpoint interval in timesteps. Disabled when set to 0.",
+    )
+    parser.add_argument(
+        "--eval-episodes",
+        type=int,
+        default=5,
+        help="Number of seeded episodes to run for the post-train evaluation summary.",
+    )
+    parser.add_argument(
+        "--eval-summary-json",
+        type=Path,
+        default=None,
+        help="Optional JSON path for the aggregated post-train evaluation summary.",
+    )
     return parser.parse_args()
 
 
@@ -70,9 +96,63 @@ def _make_env(*, command_x: float, command_yaw: float, sample_command: bool) -> 
     return env
 
 
+def _evaluate_model(
+    model,
+    *,
+    command_x: float,
+    command_yaw: float,
+    sample_command: bool,
+    max_steps: int,
+    episodes: int,
+    seed: int,
+    model_path: Path,
+) -> dict[str, object]:
+    episode_metrics: list[dict[str, object]] = []
+    for episode_index in range(episodes):
+        env = HumanoidStandEnv(max_episode_steps=max_steps)
+        reset_options: dict[str, object] = {"sample_command": sample_command}
+        if not sample_command:
+            reset_options["command"] = np.array([command_x, command_yaw], dtype=np.float64)
+
+        observation, info = env.reset(seed=seed + episode_index, options=reset_options)
+        total_reward = 0.0
+        terminated = False
+        truncated = False
+        while not terminated and not truncated:
+            action, _ = model.predict(observation, deterministic=True)
+            observation, reward, terminated, truncated, info = env.step(action)
+            total_reward += reward
+
+        episode_metrics.append(
+            {
+                "episode_index": episode_index,
+                "seed": seed + episode_index,
+                "steps_executed": info["step_count"],
+                "terminated": info["terminated"],
+                "truncated": info["truncated"],
+                "total_reward": total_reward,
+                "final_torso_height": info["torso_height"],
+                "final_upright_cosine": info["upright_cosine"],
+                "command": info["command"],
+                "foot_contacts": info["foot_contacts"],
+                "reward_terms": info["reward_terms"],
+            }
+        )
+        env.close()
+
+    return summarize_episodes(
+        episode_metrics,
+        model_path=model_path.with_suffix(".zip"),
+        deterministic=True,
+        sample_command=sample_command,
+        max_steps=max_steps,
+    )
+
+
 def main() -> None:
     try:
         from stable_baselines3 import PPO
+        from stable_baselines3.common.callbacks import CheckpointCallback
         from stable_baselines3.common.monitor import Monitor
     except ImportError as exc:
         raise SystemExit(
@@ -81,6 +161,22 @@ def main() -> None:
 
     args = parse_args()
     args.model_out.parent.mkdir(parents=True, exist_ok=True)
+    callbacks = []
+    if args.checkpoint_interval < 0:
+        raise SystemExit("--checkpoint-interval must be greater than or equal to 0")
+    if args.checkpoint_interval > 0:
+        if args.checkpoint_dir is None:
+            raise SystemExit("--checkpoint-dir is required when --checkpoint-interval is greater than 0")
+        args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        callbacks.append(
+            CheckpointCallback(
+                save_freq=args.checkpoint_interval,
+                save_path=str(args.checkpoint_dir),
+                name_prefix="ppo_step",
+                save_replay_buffer=False,
+                save_vecnormalize=False,
+            )
+        )
 
     train_env = Monitor(
         _make_env(
@@ -108,28 +204,44 @@ def main() -> None:
         gae_lambda=0.95,
         policy_kwargs=policy_kwargs,
     )
-    model.learn(total_timesteps=args.total_timesteps, progress_bar=False)
+    model.learn(
+        total_timesteps=args.total_timesteps,
+        progress_bar=False,
+        callback=callbacks or None,
+    )
     model.save(str(args.model_out))
+    train_env.close()
 
-    eval_env = _make_env(
+    rollout_env = _make_env(
         command_x=args.command_x,
         command_yaw=args.command_yaw,
         sample_command=args.sample_command,
     )
-    observation, info = eval_env.reset(seed=args.seed)
-
+    observation, info = rollout_env.reset(seed=args.seed)
     total_reward = 0.0
     steps_executed = 0
     for _ in range(args.rollout_steps):
         action, _ = model.predict(observation, deterministic=True)
-        observation, reward, terminated, truncated, info = eval_env.step(action)
+        observation, reward, terminated, truncated, info = rollout_env.step(action)
         total_reward += reward
         steps_executed = info["step_count"]
         if terminated or truncated:
             break
+    rollout_env.close()
 
-    eval_env.close()
-    train_env.close()
+    evaluation_summary = _evaluate_model(
+        model,
+        command_x=args.command_x,
+        command_yaw=args.command_yaw,
+        sample_command=args.sample_command,
+        max_steps=1_000,
+        episodes=args.eval_episodes,
+        seed=args.seed,
+        model_path=args.model_out,
+    )
+    if args.eval_summary_json is not None:
+        args.eval_summary_json.parent.mkdir(parents=True, exist_ok=True)
+        args.eval_summary_json.write_text(json.dumps(evaluation_summary, indent=2, sort_keys=True))
 
     summary = {
         "model_path": str(args.model_out),
@@ -141,6 +253,10 @@ def main() -> None:
         "foot_contacts": info["foot_contacts"],
         "total_reward": total_reward,
         "reward_terms": info["reward_terms"],
+        "checkpoint_dir": str(args.checkpoint_dir) if args.checkpoint_dir is not None else None,
+        "checkpoint_interval": args.checkpoint_interval,
+        "eval_episodes": args.eval_episodes,
+        "evaluation": evaluation_summary,
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
 

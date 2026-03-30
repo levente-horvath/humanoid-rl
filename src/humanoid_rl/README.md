@@ -40,6 +40,12 @@ Minimal PPO training:
 ./scripts/run_phase3_ppo.sh --total-timesteps 2048 --model-out artifacts/ppo_humanoid_stand
 ```
 
+Baseline standing run with checkpoints:
+
+```bash
+./scripts/train_standing_baseline.sh --run-root artifacts/standing_baseline
+```
+
 Learned runtime bringup:
 
 ```bash
@@ -64,6 +70,11 @@ Useful evaluation outputs:
 
 - `--summary-json /tmp/eval_summary.json`: dump aggregate checkpoint metrics
 - `--episodes-json /tmp/eval_episodes.json`: dump per-episode metrics for later comparison
+
+Useful training outputs:
+
+- `--checkpoint-dir artifacts/run/checkpoints --checkpoint-interval 5000`: save periodic PPO checkpoints
+- `--eval-summary-json artifacts/run/evaluation_summary.json`: dump aggregate metrics for the final checkpoint
 
 The observation now carries:
 
