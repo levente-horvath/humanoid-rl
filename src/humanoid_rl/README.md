@@ -65,6 +65,12 @@ Checkpoint selection:
 ./scripts/select_best_checkpoint.sh --checkpoint-dir artifacts/standing_baseline/checkpoints --episodes 10
 ```
 
+Launch best checkpoint in Gazebo:
+
+```bash
+./scripts/run_best_checkpoint_in_gazebo.sh --best-json artifacts/standing_baseline/best_checkpoint.json
+```
+
 Useful rollout options:
 
 - `--policy zero`: hold zero actions to inspect passive stability
