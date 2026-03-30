@@ -136,6 +136,7 @@ Learned runtime bringup:
 
 ```bash
 ./scripts/run_sim_with_policy.sh policy_mode:=learned policy_model_path:=/abs/path/to/model.zip
+./scripts/run_best_checkpoint_in_gazebo.sh --best-json artifacts/locomotion_baseline/best_checkpoint.json
 ```
 
 Checkpoint evaluation:

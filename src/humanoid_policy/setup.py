@@ -22,6 +22,7 @@ setup(
     entry_points={
         "console_scripts": [
             "policy_node = humanoid_policy.policy_node:main",
+            "fixed_command_publisher = humanoid_policy.fixed_command_publisher:main",
         ],
     },
 )

@@ -13,7 +13,12 @@ Runtime command input:
 Runtime modes:
 
 - `policy_mode=scripted`: publish the nominal standing pose
-- `policy_mode=learned`: load `policy_model_path` as a Stable-Baselines3 PPO checkpoint and run inference from live joint state and IMU data
+- `policy_mode=learned`: load either `policy_model_path` or `policy_manifest_path` as the Stable-Baselines3 PPO checkpoint source and run inference from live joint state and IMU data
+
+Learned checkpoint sources:
+
+- `policy_model_path`: direct path to `model.zip`
+- `policy_manifest_path`: path to a `best_checkpoint.json` manifest containing `model_path`
 
 Learned checkpoints must match the current observation contract. Older checkpoints trained with foot-contact placeholders need to be retrained.
 

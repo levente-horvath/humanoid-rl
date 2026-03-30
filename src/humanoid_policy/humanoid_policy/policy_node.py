@@ -34,6 +34,7 @@ from humanoid_rl.policy_interface import (  # noqa: E402
     build_policy_observation,
     normalized_action_to_joint_positions,
 )
+from humanoid_policy.checkpoint_utils import resolve_policy_checkpoint_path  # noqa: E402
 
 
 DEFAULT_COMMAND = np.array([0.0, 0.0], dtype=np.float64)
@@ -55,12 +56,16 @@ class PolicyNode(Node):
         self.declare_parameter("stand_positions", STAND_POSITIONS.tolist())
         self.declare_parameter("policy_mode", "scripted")
         self.declare_parameter("policy_model_path", "")
+        self.declare_parameter("policy_manifest_path", "")
 
         self._trajectory_duration = float(self.get_parameter("trajectory_duration").value)
         self._require_imu = bool(self.get_parameter("require_imu").value)
         publish_period = float(self.get_parameter("publish_period").value)
         self._policy_mode = str(self.get_parameter("policy_mode").value).strip().lower()
         self._policy_model_path = str(self.get_parameter("policy_model_path").value).strip()
+        self._policy_manifest_path = str(
+            self.get_parameter("policy_manifest_path").value
+        ).strip()
         stand_positions = list(self.get_parameter("stand_positions").value)
         self._stand_positions = [float(value) for value in stand_positions]
         if len(self._stand_positions) != len(JOINT_NAMES):
@@ -224,10 +229,10 @@ class PolicyNode(Node):
     def _load_policy(self):
         if self._policy_mode != "learned":
             return None
-        if not self._policy_model_path:
-            raise ValueError("policy_model_path must be set when policy_mode=learned")
-
-        policy_path = Path(self._policy_model_path)
+        policy_path = resolve_policy_checkpoint_path(
+            policy_model_path=self._policy_model_path,
+            policy_manifest_path=self._policy_manifest_path,
+        )
         if not policy_path.exists():
             raise FileNotFoundError(f"Learned policy checkpoint not found: {policy_path}")
 

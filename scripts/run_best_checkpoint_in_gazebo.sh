@@ -59,27 +59,8 @@ if [[ ! -x "${REPO_ROOT}/scripts/run_sim_with_policy.sh" ]]; then
   exit 1
 fi
 
-MODEL_PATH="$(
-  python3 - <<'PY' "${BEST_JSON}"
-import json
-import sys
-from pathlib import Path
-
-payload = json.loads(Path(sys.argv[1]).read_text())
-model_path = payload.get("model_path")
-if not model_path:
-    raise SystemExit("best-checkpoint JSON is missing 'model_path'")
-print(model_path)
-PY
-)"
-
-if [[ ! -f "${MODEL_PATH}" ]]; then
-  echo "Selected checkpoint does not exist: ${MODEL_PATH}" >&2
-  exit 1
-fi
-
-echo "Launching Gazebo with best checkpoint ${MODEL_PATH}"
+echo "Launching Gazebo with best-checkpoint manifest ${BEST_JSON}"
 exec "${REPO_ROOT}/scripts/run_sim_with_policy.sh" \
   policy_mode:=learned \
-  policy_model_path:="${MODEL_PATH}" \
+  policy_manifest_path:="${BEST_JSON}" \
   "${LAUNCH_ARGS[@]}"
