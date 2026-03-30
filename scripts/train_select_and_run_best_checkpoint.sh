@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RUN_ROOT="${REPO_ROOT}/artifacts/standing_baseline_long"
+RUN_ROOT="${REPO_ROOT}/artifacts/locomotion_baseline_long"
 TOTAL_TIMESTEPS=1000000
 CHECKPOINT_INTERVAL=50000
 TRAIN_EVAL_EPISODES=20
@@ -16,7 +16,7 @@ usage() {
   cat <<EOF
 Usage: ./scripts/train_select_and_run_best_checkpoint.sh [options] [-- <extra launch args>]
 
-Train a longer standing baseline, rank the saved checkpoints, and launch the
+Train a longer locomotion baseline, rank the saved checkpoints, and launch the
 best checkpoint in Gazebo.
 
 Options:
@@ -92,8 +92,8 @@ if [[ "${SHOW_HELP}" -eq 1 ]]; then
   exit 0
 fi
 
-if [[ ! -x "${REPO_ROOT}/scripts/train_standing_baseline.sh" ]]; then
-  echo "Missing executable training helper: ${REPO_ROOT}/scripts/train_standing_baseline.sh" >&2
+if [[ ! -x "${REPO_ROOT}/scripts/train_locomotion_baseline.sh" ]]; then
+  echo "Missing executable training helper: ${REPO_ROOT}/scripts/train_locomotion_baseline.sh" >&2
   exit 1
 fi
 
@@ -114,8 +114,8 @@ fi
 
 mkdir -p "${RUN_ROOT}"
 
-echo "Training standing baseline into ${RUN_ROOT}"
-"${REPO_ROOT}/scripts/train_standing_baseline.sh" \
+echo "Training locomotion baseline into ${RUN_ROOT}"
+"${REPO_ROOT}/scripts/train_locomotion_baseline.sh" \
   --run-root "${RUN_ROOT}" \
   --total-timesteps "${TOTAL_TIMESTEPS}" \
   --rollout-steps "${ROLLOUT_STEPS}" \

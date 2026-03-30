@@ -47,6 +47,12 @@ Baseline standing run with checkpoints:
 ./scripts/train_standing_baseline.sh --run-root artifacts/standing_baseline
 ```
 
+Baseline locomotion run with checkpoints:
+
+```bash
+./scripts/train_locomotion_baseline.sh --run-root artifacts/locomotion_baseline
+```
+
 Learned runtime bringup:
 
 ```bash
@@ -95,7 +101,7 @@ The observation now carries:
 
 The action now represents normalized joint-position targets centered on the nominal standing pose. MuJoCo training and ROS runtime inference both map policy outputs through the same joint-limit-aware conversion.
 
-The standing task now uses mildly randomized base pose and push-style reset velocities by default, and the reward also includes stability and pose-regularization terms so evaluation can distinguish a calm stand from a noisy wobble.
+The task now uses mildly randomized base pose and push-style reset velocities by default, and the reward includes stability, command tracking, command-aware pose regularization, and action smoothness shaping so walking commands are not optimized like a pure standing controller.
 
 The policy observation contract intentionally excludes foot-contact placeholders so MuJoCo training and ROS runtime inference use the same inputs. Retrain learned checkpoints after this change.
 

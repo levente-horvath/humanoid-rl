@@ -110,6 +110,7 @@ def test_reward_terms_include_command_tracking() -> None:
     assert "command_tracking" in info["reward_terms"]
     assert "stability" in info["reward_terms"]
     assert "pose_regularization" in info["reward_terms"]
+    assert "action_smoothness_cost" in info["reward_terms"]
     env.close()
 
 
@@ -175,6 +176,25 @@ def test_reset_options_can_disable_new_base_and_push_noise() -> None:
     )
 
     np.testing.assert_allclose(observation[28:32], np.array([1.0, 0.0, 0.0, 0.0]))
+    env.close()
+
+
+def test_action_blend_smooths_initial_targets() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        action_blend=0.25,
+        max_episode_steps=10,
+    )
+    env.reset(seed=0)
+
+    desired_targets = normalized_action_to_joint_positions(np.ones_like(STAND_POSITIONS))
+    env.step(np.ones(env.action_space.shape))
+
+    expected_targets = STAND_POSITIONS + 0.25 * (desired_targets - STAND_POSITIONS)
+    np.testing.assert_allclose(env.data.ctrl, expected_targets, atol=1e-12)
     env.close()
 
 

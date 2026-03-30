@@ -54,6 +54,7 @@ class RewardTerms:
     stability: float
     pose_regularization: float
     control_cost: float
+    action_smoothness_cost: float
 
     def as_dict(self) -> dict[str, float]:
         return {
@@ -64,6 +65,7 @@ class RewardTerms:
             "stability": self.stability,
             "pose_regularization": self.pose_regularization,
             "control_cost": self.control_cost,
+            "action_smoothness_cost": self.action_smoothness_cost,
         }
 
     @property
@@ -76,6 +78,7 @@ class RewardTerms:
             + self.stability
             + self.pose_regularization
             - self.control_cost
+            - self.action_smoothness_cost
         )
 
 
@@ -89,6 +92,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_xy_noise_scale: float = 0.01,
         base_tilt_noise_scale: float = 0.08,
         push_velocity_scale: float = 0.08,
+        action_blend: float = 0.25,
         max_episode_steps: int = 1_000,
         render_mode: str | None = None,
     ) -> None:
@@ -98,6 +102,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.base_xy_noise_scale = base_xy_noise_scale
         self.base_tilt_noise_scale = base_tilt_noise_scale
         self.push_velocity_scale = push_velocity_scale
+        self.action_blend = action_blend
         self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
@@ -132,6 +137,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.command_bounds = DEFAULT_COMMAND_BOUNDS.copy()
         self._viewer: Any | None = None
         self._step_count = 0
+        self._previous_action = np.zeros(self.joint_count, dtype=np.float64)
+        self._current_targets = RESET_POSE.copy()
 
     def reset(
         self,
@@ -154,8 +161,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         self.data.qpos[7:] = RESET_POSE + pose_noise
         self.data.qvel[:] = velocity_noise
-        self.data.ctrl[:] = np.zeros(self.joint_count, dtype=np.float64)
+        self.data.ctrl[:] = RESET_POSE.copy()
         self.command[:] = self._resolve_command(options)
+        self._previous_action.fill(0.0)
+        self._current_targets = self.data.qpos[7:].copy()
 
         mujoco.mj_forward(self.model, self.data)
         self._step_count = 0
@@ -166,7 +175,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
-        self.data.ctrl[:] = normalized_action_to_joint_positions(clipped_action)
+        desired_targets = normalized_action_to_joint_positions(clipped_action)
+        applied_targets = self._blend_action_targets(desired_targets)
+        self.data.ctrl[:] = applied_targets
 
         for _ in range(self.frame_skip):
             mujoco.mj_step(self.model, self.data)
@@ -175,6 +186,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         observation = self._get_observation()
         reward_terms = self._reward_terms(clipped_action)
+        self._previous_action = clipped_action.copy()
 
         torso_height = float(self.data.qpos[2])
         upright_cosine = float(self._torso_up()[2])
@@ -247,7 +259,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         velocity_error = linear_x_velocity - float(self.command[0])
         yaw_rate_error = yaw_rate - float(self.command[1])
         command_tracking = np.exp(-(2.0 * velocity_error**2 + 0.5 * yaw_rate_error**2))
-        control_cost = 0.01 * float(np.mean(np.square(action)))
+        control_cost = 0.005 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - 1.0))
         stability = float(
             np.exp(
@@ -258,7 +270,12 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             )
         )
         pose_error = self.data.qpos[7:] - RESET_POSE
-        pose_regularization = float(np.exp(-2.5 * float(np.mean(np.square(pose_error)))))
+        command_magnitude = abs(float(self.command[0])) + 0.5 * abs(float(self.command[1]))
+        pose_weight = float(np.exp(-6.0 * command_magnitude))
+        pose_regularization = pose_weight * float(
+            np.exp(-2.5 * float(np.mean(np.square(pose_error))))
+        )
+        action_smoothness_cost = 0.02 * float(np.mean(np.square(action - self._previous_action)))
 
         return RewardTerms(
             survive=1.0,
@@ -268,7 +285,18 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             stability=stability,
             pose_regularization=pose_regularization,
             control_cost=control_cost,
+            action_smoothness_cost=action_smoothness_cost,
         )
+
+    def _blend_action_targets(self, desired_targets: np.ndarray) -> np.ndarray:
+        blend = float(np.clip(self.action_blend, 0.0, 1.0))
+        if blend <= 0.0:
+            self._current_targets = desired_targets.copy()
+        else:
+            self._current_targets = (
+                (1.0 - blend) * self._current_targets + blend * desired_targets
+            )
+        return self._current_targets.copy()
 
     def _torso_up(self) -> np.ndarray:
         torso_rotation = self.data.xmat[self.base_body_id].reshape(3, 3)
