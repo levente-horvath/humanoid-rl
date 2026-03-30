@@ -9,6 +9,7 @@ TRAIN_EVAL_EPISODES=20
 SELECT_EPISODES=20
 ROLLOUT_STEPS=256
 SEED=0
+SELECT_SAMPLE_COMMAND=1
 SHOW_HELP=0
 LAUNCH_ARGS=()
 
@@ -30,6 +31,10 @@ Options:
                            Default: ${TRAIN_EVAL_EPISODES}
   --select-episodes N      Episodes per checkpoint during best-checkpoint selection.
                            Default: ${SELECT_EPISODES}
+  --select-sample-command  Rank checkpoints using sampled locomotion commands.
+                           Default: enabled
+  --no-select-sample-command
+                           Rank checkpoints using the fixed zero command instead.
   --rollout-steps N        Deterministic rollout steps after training.
                            Default: ${ROLLOUT_STEPS}
   --seed N                 Random seed used for training and selection.
@@ -61,6 +66,14 @@ while [[ $# -gt 0 ]]; do
     --select-episodes)
       SELECT_EPISODES="$2"
       shift 2
+      ;;
+    --select-sample-command)
+      SELECT_SAMPLE_COMMAND=1
+      shift
+      ;;
+    --no-select-sample-command)
+      SELECT_SAMPLE_COMMAND=0
+      shift
       ;;
     --rollout-steps)
       ROLLOUT_STEPS="$2"
@@ -124,12 +137,18 @@ echo "Training locomotion baseline into ${RUN_ROOT}"
   --seed "${SEED}"
 
 echo "Selecting best checkpoint from ${RUN_ROOT}/checkpoints"
-"${REPO_ROOT}/scripts/select_best_checkpoint.sh" \
-  --checkpoint-dir "${RUN_ROOT}/checkpoints" \
-  --episodes "${SELECT_EPISODES}" \
-  --seed "${SEED}" \
-  --best-json "${RUN_ROOT}/best_checkpoint.json" \
+SELECT_CMD=(
+  "${REPO_ROOT}/scripts/select_best_checkpoint.sh"
+  --checkpoint-dir "${RUN_ROOT}/checkpoints"
+  --episodes "${SELECT_EPISODES}"
+  --seed "${SEED}"
+  --best-json "${RUN_ROOT}/best_checkpoint.json"
   --ranking-json "${RUN_ROOT}/checkpoint_rankings.json"
+)
+if [[ "${SELECT_SAMPLE_COMMAND}" -eq 1 ]]; then
+  SELECT_CMD+=(--sample-command)
+fi
+"${SELECT_CMD[@]}"
 
 echo "Generating plots in ${RUN_ROOT}/plots"
 "${REPO_ROOT}/scripts/plot_training_run.sh" \
