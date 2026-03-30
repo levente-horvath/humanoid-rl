@@ -28,6 +28,18 @@ Or with the repo helper:
 ./scripts/run_best_checkpoint_in_gazebo.sh --best-json artifacts/locomotion_baseline/best_checkpoint.json
 ```
 
+For walking playback in Gazebo, also publish a fixed command so the learned policy does not stay at the default zero command:
+
+```bash
+./scripts/run_sim_with_policy.sh \
+  policy_mode:=learned \
+  policy_manifest_path:=/abs/path/to/best_checkpoint.json \
+  publish_command:=true \
+  command_x:=0.15 \
+  command_yaw:=0.0
+./scripts/run_walking_best_checkpoint_in_gazebo.sh --command-x 0.15 --command-yaw 0.0
+```
+
 Repo helpers:
 
 - `scripts/source_env.sh`: source ROS Jazzy, the local workspace overlay, and `.venv` if it exists

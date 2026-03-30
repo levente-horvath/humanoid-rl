@@ -137,6 +137,7 @@ Learned runtime bringup:
 ```bash
 ./scripts/run_sim_with_policy.sh policy_mode:=learned policy_model_path:=/abs/path/to/model.zip
 ./scripts/run_best_checkpoint_in_gazebo.sh --best-json artifacts/locomotion_baseline/best_checkpoint.json
+./scripts/run_walking_best_checkpoint_in_gazebo.sh --command-x 0.15 --command-yaw 0.0
 ```
 
 Checkpoint evaluation:
@@ -194,3 +195,9 @@ The locomotion path can expand sampled command bounds with a PPO curriculum befo
 The policy observation contract intentionally excludes foot-contact placeholders so MuJoCo training and ROS runtime inference use the same inputs. Retrain learned checkpoints after this change.
 
 The PPO path expects `stable-baselines3` and `torch` to be installed in `.venv`.
+
+Cross-simulator playback risks that still remain after the ROS handoff is wired:
+
+- Gazebo uses `joint_trajectory_controller` position tracking rather than MuJoCo's exact actuator dynamics
+- IMU timing, filtering, and reference-frame details can diverge from the MuJoCo base-state signal used in training
+- the runtime observation still excludes explicit foot-contact inputs, so the policy cannot compensate for simulator-specific contact-model differences

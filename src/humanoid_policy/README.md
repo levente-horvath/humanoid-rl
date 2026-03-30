@@ -5,6 +5,7 @@ Owns ROS 2 policy loading, observation adaptation, and runtime inference.
 Current contents:
 
 - `humanoid_policy/policy_node.py`: ROS 2 runtime that can either publish the scripted standing pose or load a PPO checkpoint and publish learned joint targets
+- `humanoid_policy/fixed_command_publisher.py`: optional helper node that repeatedly publishes a fixed `Twist` command for Gazebo playback
 
 Runtime command input:
 
@@ -26,3 +27,8 @@ Runtime topics:
 
 - `/humanoid_policy/status`: current runtime readiness state such as waiting for observations or active
 - `/humanoid_policy/observation`: flattened policy input with ordered joint positions, joint velocities, base quaternion, base angular velocity, and command inputs
+
+Playback caveats:
+
+- learned walking checkpoints need a non-zero `/humanoid_policy/cmd_vel` source to reproduce commanded locomotion in Gazebo; otherwise the runtime feeds the policy a zero command
+- the runtime contract matches the current MuJoCo observation exactly, but Gazebo playback still depends on cross-simulator agreement in IMU behavior, controller response, and contact dynamics
