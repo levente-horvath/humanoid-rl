@@ -9,6 +9,7 @@ Current contents:
 - `humanoid_rl/train.py`: rollout smoke-test entry point for inspecting reward terms
 - `humanoid_rl/train_ppo.py`: minimal PPO trainer for the MuJoCo environment
 - `humanoid_rl/evaluate_policy.py`: seeded checkpoint evaluator with aggregated standing metrics
+- `humanoid_rl/select_best_checkpoint.py`: checkpoint-directory evaluator and best-checkpoint selector
 - `humanoid_rl/policy_interface.py`: shared observation and action contract used by both training and ROS runtime inference
 
 Example usage:
@@ -58,6 +59,12 @@ Checkpoint evaluation:
 ./scripts/evaluate_learned_policy.sh --model-path artifacts/ppo_humanoid_stand.zip --episodes 10
 ```
 
+Checkpoint selection:
+
+```bash
+./scripts/select_best_checkpoint.sh --checkpoint-dir artifacts/standing_baseline/checkpoints --episodes 10
+```
+
 Useful rollout options:
 
 - `--policy zero`: hold zero actions to inspect passive stability
@@ -70,6 +77,8 @@ Useful evaluation outputs:
 
 - `--summary-json /tmp/eval_summary.json`: dump aggregate checkpoint metrics
 - `--episodes-json /tmp/eval_episodes.json`: dump per-episode metrics for later comparison
+- `--ranking-json /tmp/checkpoint_rankings.json`: dump ranked checkpoint summaries
+- `--best-json /tmp/best_checkpoint.json`: dump the single best checkpoint summary
 
 Useful training outputs:
 

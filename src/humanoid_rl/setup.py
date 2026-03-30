@@ -25,6 +25,7 @@ setup(
             "train = humanoid_rl.train:main",
             "train_ppo = humanoid_rl.train_ppo:main",
             "evaluate_policy = humanoid_rl.evaluate_policy:main",
+            "select_best_checkpoint = humanoid_rl.select_best_checkpoint:main",
         ],
     },
 )
