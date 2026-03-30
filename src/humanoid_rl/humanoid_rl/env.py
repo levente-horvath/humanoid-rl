@@ -51,6 +51,8 @@ class RewardTerms:
     upright: float
     height: float
     command_tracking: float
+    stability: float
+    pose_regularization: float
     control_cost: float
 
     def as_dict(self) -> dict[str, float]:
@@ -59,6 +61,8 @@ class RewardTerms:
             "upright": self.upright,
             "height": self.height,
             "command_tracking": self.command_tracking,
+            "stability": self.stability,
+            "pose_regularization": self.pose_regularization,
             "control_cost": self.control_cost,
         }
 
@@ -69,6 +73,8 @@ class RewardTerms:
             + self.upright
             + self.height
             + self.command_tracking
+            + self.stability
+            + self.pose_regularization
             - self.control_cost
         )
 
@@ -80,12 +86,18 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self,
         frame_skip: int = 5,
         reset_noise_scale: float = 0.02,
+        base_xy_noise_scale: float = 0.01,
+        base_tilt_noise_scale: float = 0.08,
+        push_velocity_scale: float = 0.08,
         max_episode_steps: int = 1_000,
         render_mode: str | None = None,
     ) -> None:
         super().__init__()
         self.frame_skip = frame_skip
         self.reset_noise_scale = reset_noise_scale
+        self.base_xy_noise_scale = base_xy_noise_scale
+        self.base_tilt_noise_scale = base_tilt_noise_scale
+        self.push_velocity_scale = push_velocity_scale
         self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
@@ -132,17 +144,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         mujoco.mj_resetData(self.model, self.data)
 
-        self.data.qpos[:7] = np.array([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+        self.data.qpos[:7] = self._sample_base_pose(options)
         pose_noise = self.np_random.uniform(
             low=-self.reset_noise_scale,
             high=self.reset_noise_scale,
             size=self.joint_count,
         )
-        velocity_noise = self.np_random.uniform(
-            low=-self.reset_noise_scale,
-            high=self.reset_noise_scale,
-            size=self.data.qvel.shape[0],
-        )
+        velocity_noise = self._sample_velocity_noise(options)
 
         self.data.qpos[7:] = RESET_POSE + pose_noise
         self.data.qvel[:] = velocity_noise
@@ -234,18 +242,32 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         torso_height = float(self.data.qpos[2])
         upright_cosine = float(self._torso_up()[2])
         linear_x_velocity = float(self.data.qvel[0])
+        linear_y_velocity = float(self.data.qvel[1])
         yaw_rate = float(self.data.qvel[5])
+        base_angular_velocity = self.data.qvel[3:6].copy()
         velocity_error = linear_x_velocity - float(self.command[0])
         yaw_rate_error = yaw_rate - float(self.command[1])
         command_tracking = np.exp(-(2.0 * velocity_error**2 + 0.5 * yaw_rate_error**2))
         control_cost = 0.01 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - 1.0))
+        stability = float(
+            np.exp(
+                -(
+                    4.0 * linear_y_velocity**2
+                    + 0.6 * float(np.dot(base_angular_velocity, base_angular_velocity))
+                )
+            )
+        )
+        pose_error = self.data.qpos[7:] - RESET_POSE
+        pose_regularization = float(np.exp(-2.5 * float(np.mean(np.square(pose_error)))))
 
         return RewardTerms(
             survive=1.0,
             upright=max(0.0, upright_cosine),
             height=height_score,
             command_tracking=float(command_tracking),
+            stability=stability,
+            pose_regularization=pose_regularization,
             control_cost=control_cost,
         )
 
@@ -284,6 +306,31 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         return DEFAULT_COMMAND.copy()
 
+    def _sample_base_pose(self, options: dict[str, Any]) -> np.ndarray:
+        base_xy_noise_scale = float(options.get("base_xy_noise_scale", self.base_xy_noise_scale))
+        base_tilt_noise_scale = float(options.get("base_tilt_noise_scale", self.base_tilt_noise_scale))
+        x_position = self.np_random.uniform(-base_xy_noise_scale, base_xy_noise_scale)
+        y_position = self.np_random.uniform(-base_xy_noise_scale, base_xy_noise_scale)
+        roll = self.np_random.uniform(-base_tilt_noise_scale, base_tilt_noise_scale)
+        pitch = self.np_random.uniform(-base_tilt_noise_scale, base_tilt_noise_scale)
+        quaternion = _roll_pitch_to_quaternion(roll, pitch)
+        return np.array([x_position, y_position, 1.0, *quaternion], dtype=np.float64)
+
+    def _sample_velocity_noise(self, options: dict[str, Any]) -> np.ndarray:
+        joint_velocity_noise = self.np_random.uniform(
+            low=-self.reset_noise_scale,
+            high=self.reset_noise_scale,
+            size=self.data.qvel.shape[0],
+        )
+        push_velocity_scale = float(options.get("push_velocity_scale", self.push_velocity_scale))
+        joint_velocity_noise[0] += self.np_random.uniform(-push_velocity_scale, push_velocity_scale)
+        joint_velocity_noise[1] += self.np_random.uniform(-push_velocity_scale, push_velocity_scale)
+        joint_velocity_noise[5] += self.np_random.uniform(
+            -0.5 * push_velocity_scale,
+            0.5 * push_velocity_scale,
+        )
+        return joint_velocity_noise
+
 
 def _resolve_model_path() -> Path:
     try:
@@ -295,3 +342,21 @@ def _resolve_model_path() -> Path:
         pass
 
     return Path(__file__).resolve().parents[1] / "models" / "humanoid.xml"
+
+
+def _roll_pitch_to_quaternion(roll: float, pitch: float) -> np.ndarray:
+    half_roll = 0.5 * roll
+    half_pitch = 0.5 * pitch
+    cr = np.cos(half_roll)
+    sr = np.sin(half_roll)
+    cp = np.cos(half_pitch)
+    sp = np.sin(half_pitch)
+    return np.array(
+        [
+            cr * cp,
+            sr * cp,
+            cr * sp,
+            -sr * sp,
+        ],
+        dtype=np.float64,
+    )
