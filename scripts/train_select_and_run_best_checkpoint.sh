@@ -3,8 +3,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_ROOT="${REPO_ROOT}/artifacts/standing_baseline_long"
-TOTAL_TIMESTEPS=200000
-CHECKPOINT_INTERVAL=10000
+TOTAL_TIMESTEPS=1000000
+CHECKPOINT_INTERVAL=50000
 TRAIN_EVAL_EPISODES=20
 SELECT_EPISODES=20
 ROLLOUT_STEPS=256
@@ -107,6 +107,11 @@ if [[ ! -x "${REPO_ROOT}/scripts/run_best_checkpoint_in_gazebo.sh" ]]; then
   exit 1
 fi
 
+if [[ ! -x "${REPO_ROOT}/scripts/plot_training_run.sh" ]]; then
+  echo "Missing executable training plotter: ${REPO_ROOT}/scripts/plot_training_run.sh" >&2
+  exit 1
+fi
+
 mkdir -p "${RUN_ROOT}"
 
 echo "Training standing baseline into ${RUN_ROOT}"
@@ -125,6 +130,10 @@ echo "Selecting best checkpoint from ${RUN_ROOT}/checkpoints"
   --seed "${SEED}" \
   --best-json "${RUN_ROOT}/best_checkpoint.json" \
   --ranking-json "${RUN_ROOT}/checkpoint_rankings.json"
+
+echo "Generating plots in ${RUN_ROOT}/plots"
+"${REPO_ROOT}/scripts/plot_training_run.sh" \
+  --run-root "${RUN_ROOT}"
 
 echo "Launching best checkpoint from ${RUN_ROOT}/best_checkpoint.json"
 exec "${REPO_ROOT}/scripts/run_best_checkpoint_in_gazebo.sh" \
