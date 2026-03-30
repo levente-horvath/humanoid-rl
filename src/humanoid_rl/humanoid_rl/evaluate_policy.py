@@ -116,44 +116,56 @@ def _make_reset_options(args: argparse.Namespace) -> dict[str, object]:
     return reset_options
 
 
-def main() -> None:
-    try:
-        warnings.filterwarnings(
-            "ignore",
-            message="Unable to import Axes3D.*",
-            category=UserWarning,
-        )
-        from stable_baselines3 import PPO
-    except ImportError as exc:
-        raise SystemExit(
-            "stable-baselines3 and torch are required. Install them in .venv before running policy evaluation."
-        ) from exc
+def evaluate_model_path(
+    *,
+    model_path: Path,
+    episodes: int,
+    seed: int,
+    command_x: float,
+    command_yaw: float,
+    sample_command: bool,
+    max_steps: int,
+    deterministic: bool,
+) -> dict[str, object]:
+    warnings.filterwarnings(
+        "ignore",
+        message="Unable to import Axes3D.*",
+        category=UserWarning,
+    )
+    from stable_baselines3 import PPO
 
-    args = parse_args()
-    if not args.model_path.exists():
-        raise SystemExit(f"Checkpoint not found: {args.model_path}")
+    if not model_path.exists():
+        raise FileNotFoundError(f"Checkpoint not found: {model_path}")
 
-    model = PPO.load(str(args.model_path))
-    episodes: list[dict[str, object]] = []
-    reset_options = _make_reset_options(args)
+    class _Args:
+        pass
 
-    for episode_index in range(args.episodes):
-        env = HumanoidStandEnv(max_episode_steps=args.max_steps)
-        observation, info = env.reset(seed=args.seed + episode_index, options=reset_options)
+    reset_args = _Args()
+    reset_args.sample_command = sample_command
+    reset_args.command_x = command_x
+    reset_args.command_yaw = command_yaw
+
+    model = PPO.load(str(model_path))
+    episodes_data: list[dict[str, object]] = []
+    reset_options = _make_reset_options(reset_args)
+
+    for episode_index in range(episodes):
+        env = HumanoidStandEnv(max_episode_steps=max_steps)
+        observation, info = env.reset(seed=seed + episode_index, options=reset_options)
 
         total_reward = 0.0
         terminated = False
         truncated = False
 
         while not terminated and not truncated:
-            action, _ = model.predict(observation, deterministic=not args.stochastic)
+            action, _ = model.predict(observation, deterministic=deterministic)
             observation, reward, terminated, truncated, info = env.step(action)
             total_reward += reward
 
-        episodes.append(
+        episodes_data.append(
             {
                 "episode_index": episode_index,
-                "seed": args.seed + episode_index,
+                "seed": seed + episode_index,
                 "steps_executed": info["step_count"],
                 "terminated": info["terminated"],
                 "truncated": info["truncated"],
@@ -167,20 +179,46 @@ def main() -> None:
         )
         env.close()
 
-    summary = summarize_episodes(
-        episodes,
-        model_path=args.model_path,
-        deterministic=not args.stochastic,
-        sample_command=args.sample_command,
-        max_steps=args.max_steps,
+    return summarize_episodes(
+        episodes_data,
+        model_path=model_path,
+        deterministic=deterministic,
+        sample_command=sample_command,
+        max_steps=max_steps,
     )
+
+
+def main() -> None:
+    try:
+        import stable_baselines3  # noqa: F401
+    except ImportError as exc:
+        raise SystemExit(
+            "stable-baselines3 and torch are required. Install them in .venv before running policy evaluation."
+        ) from exc
+
+    args = parse_args()
+    try:
+        summary = evaluate_model_path(
+            model_path=args.model_path,
+            episodes=args.episodes,
+            seed=args.seed,
+            command_x=args.command_x,
+            command_yaw=args.command_yaw,
+            sample_command=args.sample_command,
+            max_steps=args.max_steps,
+            deterministic=not args.stochastic,
+        )
+    except FileNotFoundError as exc:
+        raise SystemExit(str(exc)) from exc
 
     if args.summary_json is not None:
         args.summary_json.parent.mkdir(parents=True, exist_ok=True)
         args.summary_json.write_text(json.dumps(summary, indent=2, sort_keys=True))
     if args.episodes_json is not None:
         args.episodes_json.parent.mkdir(parents=True, exist_ok=True)
-        args.episodes_json.write_text(json.dumps(episodes, indent=2, sort_keys=True))
+        args.episodes_json.write_text(
+            json.dumps(summary["episodes_data"], indent=2, sort_keys=True)
+        )
 
     print(json.dumps(summary, indent=2, sort_keys=True))
 
