@@ -91,6 +91,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_tilt_noise_scale: float = 0.08,
         push_velocity_scale: float = 0.08,
         action_blend: float = 0.25,
+        action_scale: float = 0.25,
         max_episode_steps: int = 1_000,
         render_mode: str | None = None,
     ) -> None:
@@ -101,6 +102,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.base_tilt_noise_scale = base_tilt_noise_scale
         self.push_velocity_scale = push_velocity_scale
         self.action_blend = action_blend
+        self.action_scale = action_scale
         self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
@@ -184,7 +186,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
-        desired_targets = normalized_action_to_joint_positions(clipped_action)
+        effective_action = clipped_action * float(np.clip(self.action_scale, 0.0, 1.0))
+        desired_targets = normalized_action_to_joint_positions(effective_action)
         applied_targets = self._blend_action_targets(desired_targets)
         self.data.ctrl[:] = applied_targets
 
@@ -306,7 +309,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         velocity_error = linear_x_velocity - float(self.command[0])
         yaw_rate_error = yaw_rate - float(self.command[1])
         command_tracking = np.exp(-(3.0 * velocity_error**2 + 0.8 * yaw_rate_error**2))
-        control_cost = 0.005 * float(np.mean(np.square(action)))
+        control_cost = 0.08 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - NOMINAL_TORSO_HEIGHT))
         foot_contacts = self._foot_contacts()
         support_count = float(np.sum(foot_contacts))
@@ -341,7 +344,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         pose_regularization = pose_weight * float(
             np.exp(-2.5 * float(np.mean(np.square(pose_error))))
         )
-        action_smoothness_cost = 0.02 * float(np.mean(np.square(action - self._previous_action)))
+        action_smoothness_cost = 0.08 * float(np.mean(np.square(action - self._previous_action)))
 
         return RewardTerms(
             survive=1.0,

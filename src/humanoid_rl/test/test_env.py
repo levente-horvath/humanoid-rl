@@ -260,10 +260,29 @@ def test_action_blend_smooths_initial_targets() -> None:
     )
     env.reset(seed=0)
 
-    desired_targets = normalized_action_to_joint_positions(np.ones_like(STAND_POSITIONS))
+    desired_targets = normalized_action_to_joint_positions(0.25 * np.ones_like(STAND_POSITIONS))
     env.step(np.ones(env.action_space.shape))
 
     expected_targets = STAND_POSITIONS + 0.25 * (desired_targets - STAND_POSITIONS)
+    np.testing.assert_allclose(env.data.ctrl, expected_targets, atol=1e-12)
+    env.close()
+
+
+def test_action_scale_limits_joint_target_authority() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        action_blend=1.0,
+        action_scale=0.1,
+        max_episode_steps=10,
+    )
+    env.reset(seed=0)
+
+    env.step(np.ones(env.action_space.shape))
+
+    expected_targets = normalized_action_to_joint_positions(0.1 * np.ones_like(STAND_POSITIONS))
     np.testing.assert_allclose(env.data.ctrl, expected_targets, atol=1e-12)
     env.close()
 

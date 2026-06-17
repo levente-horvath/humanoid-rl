@@ -46,6 +46,17 @@ def parse_args() -> argparse.Namespace:
         help="Randomize the command at each reset instead of using a fixed command.",
     )
     parser.add_argument(
+        "--clean-reset",
+        action="store_true",
+        help="Disable reset noise and push velocities during evaluation.",
+    )
+    parser.add_argument(
+        "--action-scale",
+        type=float,
+        default=0.25,
+        help="Scale applied to policy actions before converting them to joint targets.",
+    )
+    parser.add_argument(
         "--max-steps",
         type=int,
         default=1_000,
@@ -78,6 +89,8 @@ def summarize_episodes(
     deterministic: bool,
     sample_command: bool,
     max_steps: int,
+    clean_reset: bool = False,
+    action_scale: float = 0.25,
 ) -> dict[str, object]:
     if not episodes:
         raise ValueError("episodes must not be empty")
@@ -110,6 +123,8 @@ def summarize_episodes(
         "episodes": len(episodes),
         "deterministic": deterministic,
         "sample_command": sample_command,
+        "clean_reset": clean_reset,
+        "action_scale": action_scale,
         "max_steps": max_steps,
         "mean_total_reward": float(np.mean(total_rewards)),
         "min_total_reward": float(np.min(total_rewards)),
@@ -146,6 +161,8 @@ def evaluate_model_path(
     command_x: float,
     command_yaw: float,
     sample_command: bool,
+    clean_reset: bool,
+    action_scale: float,
     max_steps: int,
     deterministic: bool,
 ) -> dict[str, object]:
@@ -174,7 +191,20 @@ def evaluate_model_path(
     reset_options = _make_reset_options(reset_args)
 
     for episode_index in range(episodes):
-        env = HumanoidStandEnv(max_episode_steps=max_steps)
+        env_kwargs = {
+            "max_episode_steps": max_steps,
+            "action_scale": action_scale,
+        }
+        if clean_reset:
+            env_kwargs.update(
+                {
+                    "reset_noise_scale": 0.0,
+                    "base_xy_noise_scale": 0.0,
+                    "base_tilt_noise_scale": 0.0,
+                    "push_velocity_scale": 0.0,
+                }
+            )
+        env = HumanoidStandEnv(**env_kwargs)
         observation, info = env.reset(seed=seed + episode_index, options=reset_options)
 
         total_reward = 0.0
@@ -213,6 +243,8 @@ def evaluate_model_path(
         model_path=model_path,
         deterministic=deterministic,
         sample_command=sample_command,
+        clean_reset=clean_reset,
+        action_scale=action_scale,
         max_steps=max_steps,
     )
 
@@ -234,6 +266,8 @@ def main() -> None:
             command_x=args.command_x,
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
+            clean_reset=args.clean_reset,
+            action_scale=args.action_scale,
             max_steps=args.max_steps,
             deterministic=not args.stochastic,
         )

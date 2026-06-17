@@ -42,6 +42,17 @@ def parse_args() -> argparse.Namespace:
         help="Randomize the command at each environment reset during training and evaluation.",
     )
     parser.add_argument(
+        "--clean-reset",
+        action="store_true",
+        help="Disable reset noise and push velocities for the first standing baseline.",
+    )
+    parser.add_argument(
+        "--action-scale",
+        type=float,
+        default=0.25,
+        help="Scale applied to policy actions before converting them to joint targets.",
+    )
+    parser.add_argument(
         "--model-out",
         type=Path,
         default=Path("artifacts/ppo_humanoid_stand"),
@@ -60,6 +71,12 @@ def parse_args() -> argparse.Namespace:
         help="Hidden layer width for the PPO MLP policy.",
     )
     parser.add_argument(
+        "--log-std-init",
+        type=float,
+        default=-2.0,
+        help="Initial log standard deviation for PPO's Gaussian action distribution.",
+    )
+    parser.add_argument(
         "--eval-episodes",
         type=int,
         default=5,
@@ -74,8 +91,25 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _make_env(*, command_x: float, command_yaw: float, sample_command: bool) -> HumanoidStandEnv:
-    env = HumanoidStandEnv()
+def _make_env(
+    *,
+    command_x: float,
+    command_yaw: float,
+    sample_command: bool,
+    clean_reset: bool,
+    action_scale: float,
+) -> HumanoidStandEnv:
+    env_kwargs = {"action_scale": action_scale}
+    if clean_reset:
+        env_kwargs.update(
+            {
+                "reset_noise_scale": 0.0,
+                "base_xy_noise_scale": 0.0,
+                "base_tilt_noise_scale": 0.0,
+                "push_velocity_scale": 0.0,
+            }
+        )
+    env = HumanoidStandEnv(**env_kwargs)
     reset_options = {"sample_command": sample_command}
     if not sample_command:
         reset_options["command"] = np.array([command_x, command_yaw], dtype=np.float64)
@@ -89,6 +123,8 @@ def _evaluate_model(
     command_x: float,
     command_yaw: float,
     sample_command: bool,
+    clean_reset: bool,
+    action_scale: float,
     max_steps: int,
     episodes: int,
     seed: int,
@@ -96,7 +132,20 @@ def _evaluate_model(
 ) -> dict[str, object]:
     episode_metrics: list[dict[str, object]] = []
     for episode_index in range(episodes):
-        env = HumanoidStandEnv(max_episode_steps=max_steps)
+        env_kwargs = {
+            "max_episode_steps": max_steps,
+            "action_scale": action_scale,
+        }
+        if clean_reset:
+            env_kwargs.update(
+                {
+                    "reset_noise_scale": 0.0,
+                    "base_xy_noise_scale": 0.0,
+                    "base_tilt_noise_scale": 0.0,
+                    "push_velocity_scale": 0.0,
+                }
+            )
+        env = HumanoidStandEnv(**env_kwargs)
         reset_options: dict[str, object] = {"sample_command": sample_command}
         if not sample_command:
             reset_options["command"] = np.array([command_x, command_yaw], dtype=np.float64)
@@ -137,6 +186,8 @@ def _evaluate_model(
         model_path=model_path.with_suffix(".zip"),
         deterministic=True,
         sample_command=sample_command,
+        clean_reset=clean_reset,
+        action_scale=action_scale,
         max_steps=max_steps,
     )
 
@@ -158,6 +209,8 @@ def main() -> None:
             command_x=args.command_x,
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
+            clean_reset=args.clean_reset,
+            action_scale=args.action_scale,
         )
     )
 
@@ -165,7 +218,8 @@ def main() -> None:
         "net_arch": {
             "pi": [args.policy_hidden_size, args.policy_hidden_size],
             "vf": [args.policy_hidden_size, args.policy_hidden_size],
-        }
+        },
+        "log_std_init": args.log_std_init,
     }
     model = PPO(
         policy="MlpPolicy",
@@ -190,6 +244,8 @@ def main() -> None:
         command_x=args.command_x,
         command_yaw=args.command_yaw,
         sample_command=args.sample_command,
+        clean_reset=args.clean_reset,
+        action_scale=args.action_scale,
     )
     observation, info = rollout_env.reset(seed=args.seed)
     total_reward = 0.0
@@ -208,6 +264,8 @@ def main() -> None:
         command_x=args.command_x,
         command_yaw=args.command_yaw,
         sample_command=args.sample_command,
+        clean_reset=args.clean_reset,
+        action_scale=args.action_scale,
         max_steps=1_000,
         episodes=args.eval_episodes,
         seed=args.seed,
@@ -228,6 +286,9 @@ def main() -> None:
         "total_reward": total_reward,
         "reward_terms": info["reward_terms"],
         "eval_episodes": args.eval_episodes,
+        "clean_reset": args.clean_reset,
+        "action_scale": args.action_scale,
+        "log_std_init": args.log_std_init,
         "evaluation": evaluation_summary,
     }
     print(json.dumps(summary, indent=2, sort_keys=True))
