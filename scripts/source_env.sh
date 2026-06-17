@@ -11,24 +11,11 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   exit 1
 fi
 
-if [[ ! -f /opt/ros/jazzy/setup.bash ]]; then
-  echo "Missing /opt/ros/jazzy/setup.bash"
-  return 1
-fi
-
-if [[ ! -f "${REPO_ROOT}/install/setup.bash" ]]; then
-  echo "Missing ${REPO_ROOT}/install/setup.bash"
-  echo "Build the workspace first with: colcon build --symlink-install"
-  return 1
-fi
-
 set +u
-source /opt/ros/jazzy/setup.bash
-source "${REPO_ROOT}/install/setup.bash"
-
 if [[ -f "${REPO_ROOT}/.venv/bin/activate" ]]; then
   source "${REPO_ROOT}/.venv/bin/activate"
 fi
 set -u
 
 export HUMANOID_RL_REPO_ROOT="${REPO_ROOT}"
+export PYTHONPATH="${REPO_ROOT}/src/humanoid_rl${PYTHONPATH:+:${PYTHONPATH}}"

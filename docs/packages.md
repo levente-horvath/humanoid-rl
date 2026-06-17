@@ -1,50 +1,30 @@
-# Package Layout
+# Active Package Layout
 
-This repository is organized as a ROS 2 workspace rooted at the repository top level.
+The active research core lives in one package:
 
-## Workspace Structure
+- `src/humanoid_rl`: MuJoCo model, Gymnasium environment, PPO trainer, evaluator
 
-- `src/humanoid_description`: canonical robot model, URDF/Xacro, meshes
-- `src/humanoid_control`: controller configs, limits, `ros2_control` wiring
-- `src/humanoid_gazebo`: Gazebo worlds, launch files, simulator integration
-- `src/humanoid_bringup`: top-level launch entry points
-- `src/humanoid_policy`: ROS 2 policy inference package
-- `src/humanoid_rl`: MuJoCo training environment and RL scripts
+Historical ROS/Gazebo packages may still exist in older commits, but they are
+not part of the supported workflow after the research-core reset. The current
+project should mature the MuJoCo environment first, then decide whether a ROS or
+Gazebo layer is worth reintroducing.
 
-## Package Boundaries
+## Supported Files
 
-`humanoid_description`
+- `src/humanoid_rl/humanoid_rl/models/humanoid.xml`
+- `src/humanoid_rl/humanoid_rl/env.py`
+- `src/humanoid_rl/humanoid_rl/policy_interface.py`
+- `src/humanoid_rl/humanoid_rl/train.py`
+- `src/humanoid_rl/humanoid_rl/train_ppo.py`
+- `src/humanoid_rl/humanoid_rl/evaluate_policy.py`
+- `src/humanoid_rl/test/`
 
-- owns joint names and link naming conventions
-- publishes shared robot description assets
+## Supported Scripts
 
-`humanoid_control`
-
-- owns controller manager configuration
-- owns command/state interface assumptions
-
-`humanoid_gazebo`
-
-- owns Gazebo-specific simulation launch and world files
-- should not redefine robot semantics already owned by `humanoid_description`
-
-`humanoid_bringup`
-
-- owns user-facing launch entry points that compose other packages
-
-`humanoid_policy`
-
-- owns policy loading, observation adaptation, and ROS 2 runtime inference
-
-`humanoid_rl`
-
-- owns MuJoCo task definitions, reward design, training loops, and evaluation
-
-## Immediate Next Step
-
-Phase 1 should start by defining:
-
-- the initial joint list
-- the lower-body-first humanoid kinematic structure
-- the canonical ordering shared by URDF, MuJoCo, and policy checkpoints
-
+- `scripts/bootstrap_ubuntu_24_04.sh`
+- `scripts/source_env.sh`
+- `scripts/verify_stack.sh`
+- `scripts/check_foundations.sh`
+- `scripts/run_phase3_smoke.sh`
+- `scripts/run_phase3_ppo.sh`
+- `scripts/evaluate_learned_policy.sh`

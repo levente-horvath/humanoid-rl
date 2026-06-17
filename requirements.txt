@@ -1,0 +1,5 @@
+gymnasium
+mujoco
+numpy
+pytest
+stable-baselines3[extra]

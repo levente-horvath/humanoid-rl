@@ -27,16 +27,6 @@ from humanoid_rl.policy_interface import (
     normalized_action_to_joint_positions,
 )
 
-try:
-    from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
-except ImportError:
-    class PackageNotFoundError(Exception):
-        pass
-
-    def get_package_share_directory(_package_name: str) -> str:
-        raise PackageNotFoundError
-
-
 DEFAULT_COMMAND = np.array([0.0, 0.0], dtype=np.float64)
 DEFAULT_COMMAND_BOUNDS = {
     "linear_x": (-0.3, 0.3),
@@ -141,6 +131,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         self.command = DEFAULT_COMMAND.copy()
         self.command_bounds = DEFAULT_COMMAND_BOUNDS.copy()
+        self._reset_command_options: dict[str, Any] = {"sample_command": False}
         self._viewer: Any | None = None
         self._step_count = 0
         self._previous_action = np.zeros(self.joint_count, dtype=np.float64)
@@ -158,10 +149,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
     ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
         options = options or {}
+        self._remember_reset_command_options(options)
 
         mujoco.mj_resetData(self.model, self.data)
 
-        self.command[:] = self._resolve_command(options)
+        self.command[:] = self._resolve_command()
         self.data.qpos[:7] = self._sample_base_pose(options, command=self.command)
         pose_noise = self.np_random.uniform(
             low=-self.reset_noise_scale,
@@ -396,11 +388,21 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "yaw_rate": yaw_rate_bounds,
         }
 
-    def _resolve_command(self, options: dict[str, Any]) -> np.ndarray:
-        if "command" in options:
-            return np.asarray(options["command"], dtype=np.float64)
+    def _remember_reset_command_options(self, options: dict[str, Any]) -> None:
+        if "sample_command" in options:
+            self._reset_command_options["sample_command"] = bool(options["sample_command"])
+            if self._reset_command_options["sample_command"]:
+                self._reset_command_options.pop("command", None)
 
-        if options.get("sample_command", False):
+        if "command" in options:
+            self._reset_command_options["command"] = np.asarray(
+                options["command"],
+                dtype=np.float64,
+            ).copy()
+            self._reset_command_options["sample_command"] = False
+
+    def _resolve_command(self) -> np.ndarray:
+        if self._reset_command_options.get("sample_command", False):
             return np.array(
                 [
                     self.np_random.uniform(*self.command_bounds["linear_x"]),
@@ -408,6 +410,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
                 ],
                 dtype=np.float64,
             )
+
+        if "command" in self._reset_command_options:
+            return np.asarray(self._reset_command_options["command"], dtype=np.float64)
 
         return DEFAULT_COMMAND.copy()
 
@@ -442,15 +447,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
 
 def _resolve_model_path() -> Path:
-    try:
-        share_dir = Path(get_package_share_directory("humanoid_rl"))
-        candidate = share_dir / "models" / "humanoid.xml"
-        if candidate.exists():
-            return candidate
-    except PackageNotFoundError:
-        pass
-
-    return Path(__file__).resolve().parents[1] / "models" / "humanoid.xml"
+    return Path(__file__).resolve().parent / "models" / "humanoid.xml"
 
 
 def _roll_pitch_to_quaternion(roll: float, pitch: float) -> np.ndarray:

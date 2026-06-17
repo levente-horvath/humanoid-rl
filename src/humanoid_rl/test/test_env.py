@@ -80,6 +80,24 @@ def test_reset_accepts_command_override() -> None:
     env.close()
 
 
+def test_command_override_persists_across_plain_resets() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
+    command = np.array([0.15, -0.1], dtype=np.float64)
+
+    env.reset(seed=0, options={"command": command})
+    observation, info = env.reset(seed=1)
+
+    np.testing.assert_allclose(observation[-2:], command)
+    assert info["command"] == command.tolist()
+    env.close()
+
+
 def test_reset_can_sample_command_from_bounds() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,
@@ -95,6 +113,26 @@ def test_reset_can_sample_command_from_bounds() -> None:
     assert DEFAULT_COMMAND_BOUNDS["linear_x"][0] <= command[0] <= DEFAULT_COMMAND_BOUNDS["linear_x"][1]
     assert DEFAULT_COMMAND_BOUNDS["yaw_rate"][0] <= command[1] <= DEFAULT_COMMAND_BOUNDS["yaw_rate"][1]
     np.testing.assert_allclose(observation[-2:], command)
+    env.close()
+
+
+def test_sample_command_mode_persists_across_plain_resets() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
+
+    env.reset(seed=7, options={"sample_command": True})
+    observation, info = env.reset(seed=8)
+
+    command = np.asarray(info["command"])
+    assert DEFAULT_COMMAND_BOUNDS["linear_x"][0] <= command[0] <= DEFAULT_COMMAND_BOUNDS["linear_x"][1]
+    assert DEFAULT_COMMAND_BOUNDS["yaw_rate"][0] <= command[1] <= DEFAULT_COMMAND_BOUNDS["yaw_rate"][1]
+    np.testing.assert_allclose(observation[-2:], command)
+    assert info["command"] != DEFAULT_COMMAND.tolist()
     env.close()
 
 

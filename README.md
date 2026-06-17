@@ -1,115 +1,69 @@
 # humanoid-rl
 
-Simulation-only humanoid locomotion project built around:
+Small research core for teaching a simplified humanoid to stand, then eventually
+walk, in MuJoCo with reinforcement learning.
 
-- ROS 2 Jazzy
-- `ros2_control`
-- Gazebo Harmonic
-- MuJoCo
-- PPO-based reinforcement learning
+The project is intentionally stripped back. The supported workflow is now:
 
-The goal is to train a humanoid to stand, walk, and eventually run in simulation while keeping ROS 2 as the system backbone.
+1. inspect the MuJoCo model and joint contract
+2. run deterministic smoke rollouts
+3. train one PPO checkpoint
+4. evaluate that checkpoint with seeded episodes
 
-## Architecture
+Anything beyond that, including full training orchestration, checkpoint sweeps,
+plot dashboards, and Gazebo playback, has been removed from the active workflow
+until the environment and standing task are mature enough to justify it.
 
-This project uses a split-simulator architecture:
+## Core Pieces
 
-- `Gazebo + ROS 2` for robot integration, controllers, launch flows, TF, and ROS-native tooling
-- `MuJoCo + RL` for efficient humanoid locomotion training
-- `ROS 2 policy runtime` for loading trained policies and exposing them through ROS 2 interfaces
+- `src/humanoid_rl/humanoid_rl/models/humanoid.xml`: minimal MuJoCo humanoid
+- `src/humanoid_rl/humanoid_rl/env.py`: Gymnasium-compatible MuJoCo environment
+- `src/humanoid_rl/humanoid_rl/policy_interface.py`: joint, observation, and action contract
+- `src/humanoid_rl/humanoid_rl/train.py`: smoke rollout and reward inspection
+- `src/humanoid_rl/humanoid_rl/train_ppo.py`: minimal PPO training entry point
+- `src/humanoid_rl/humanoid_rl/evaluate_policy.py`: seeded checkpoint evaluation
+- `docs/joints.md`: canonical joint order and naming
 
-The key rule is to keep the observation and action semantics aligned across training and runtime.
-
-The first model baseline is now a minimal humanoid with:
-
-- torso root body
-- two 5-DoF legs
-- two simplified 2-DoF arms
-
-See [docs/joints.md](/Users/leventehorvath/repos/humanoid-rl/docs/joints.md) for the canonical joint contract.
-
-Current simulation status:
-
-- canonical joint contract exists
-- matching URDF and MuJoCo model exist
-- Gazebo Harmonic bringup now includes `ros2_control`, spawn flow, and baseline controllers
-- MuJoCo standing and walking baselines now have reproducible helper workflows, checkpoint selection, and evaluation summaries
-
-## Planned Packages
-
-- `humanoid_description`: URDF/Xacro, meshes, joint naming, kinematic layout
-- `humanoid_control`: `ros2_control` hardware abstractions, controller configs, limits
-- `humanoid_gazebo`: Gazebo worlds, launch files, simulator-specific integration
-- `humanoid_rl`: MuJoCo environment, reward shaping, PPO training, evaluation
-- `humanoid_policy`: ROS 2 node for policy inference and command publishing
-- `humanoid_bringup`: top-level launch and orchestration
-
-## Delivery Phases
-
-1. Repository scaffolding and workspace layout
-2. Humanoid model definition and naming conventions
-3. Gazebo simulation with `ros2_control`
-4. MuJoCo training environment
-5. PPO baseline for stand and walk
-6. Commanded-speed locomotion and running
-7. ROS 2 policy deployment and cross-simulator validation
-
-See [docs/plan.md](/Users/leventehorvath/repos/humanoid-rl/docs/plan.md) for the detailed roadmap.
-See [docs/packages.md](/Users/leventehorvath/repos/humanoid-rl/docs/packages.md) for the Phase 0 workspace layout.
-
-## Ubuntu 24.04 Bootstrap
-
-This workspace targets Ubuntu 24.04 with:
-
-- ROS 2 Jazzy
-- Gazebo Harmonic via the ROS Jazzy `ros_gz` packages
-- `ros2_control` and `gz_ros2_control`
-- a local Python virtualenv for MuJoCo and PPO tooling
-
-Bootstrap the machine and workspace with:
+## Setup
 
 ```bash
 ./scripts/bootstrap_ubuntu_24_04.sh
+source ./scripts/source_env.sh
+./scripts/verify_stack.sh
 ```
 
-Then source the environment before using the workspace:
+On macOS or another local machine, any Python version with wheels for `mujoco`
+and `torch` should work. If the system Python is too old, use a newer Python
+through your normal tooling and install `requirements.txt`.
+
+## First Runs
+
+Smoke-test passive standing:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-source install/setup.bash
-source .venv/bin/activate
+./scripts/run_phase3_smoke.sh --steps 200 --policy zero
 ```
 
-## Full Training Run
-
-The fastest repo-supported way to run the full walking baseline is:
+Run a tiny PPO experiment:
 
 ```bash
-./scripts/run_full_training.sh --run-root artifacts/full_training_run
+./scripts/run_phase3_ppo.sh \
+  --total-timesteps 2048 \
+  --model-out artifacts/ppo_humanoid_stand \
+  --eval-summary-json artifacts/ppo_humanoid_stand_eval.json
 ```
 
-That wrapper performs the recommended sequence:
-
-- `./scripts/verify_stack.sh`
-- focused `pytest` coverage for the RL training and evaluation helpers
-- `./scripts/train_locomotion_baseline.sh`
-- `./scripts/plot_training_run.sh`
-
-The resulting run directory includes the main outputs you need to inspect:
-
-- `artifacts/full_training_run/model.zip`
-- `artifacts/full_training_run/best_checkpoint.json`
-- `artifacts/full_training_run/walking_baseline_summary.json`
-- `artifacts/full_training_run/plots/`
-
-Useful variants:
+Evaluate a saved checkpoint:
 
 ```bash
-# Faster iteration while you are tuning the workflow itself
-./scripts/run_full_training.sh --skip-tests --skip-plots --total-timesteps 50000
-
-# Reuse the same wrapper but skip the pre-train smoke rollout
-./scripts/run_full_training.sh --skip-smoke
+./scripts/evaluate_learned_policy.sh \
+  --model-path artifacts/ppo_humanoid_stand.zip \
+  --episodes 5
 ```
 
-If you want the lower-level commands and artifact details, see `src/humanoid_rl/README.md`.
+## Current Intent
+
+The next milestone is not a full walking pipeline. It is a boring, repeatable
+standing baseline with reward terms and failure modes that are easy to inspect.
+Walking commands remain available in the observation contract for experiments,
+but they are not treated as a mature baseline.
