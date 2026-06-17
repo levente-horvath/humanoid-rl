@@ -11,6 +11,7 @@ seeded policy evaluation.
 - `humanoid_rl/train.py`: rollout smoke test
 - `humanoid_rl/train_ppo.py`: single-checkpoint PPO trainer
 - `humanoid_rl/evaluate_policy.py`: deterministic or stochastic checkpoint evaluator
+- `humanoid_rl/play_policy.py`: MuJoCo viewer playback for trained checkpoints
 
 ## Commands
 
@@ -19,6 +20,8 @@ source ./scripts/source_env.sh
 ./scripts/run_phase3_smoke.sh --steps 500 --seed 0 --policy zero
 ./scripts/run_phase3_ppo.sh --total-timesteps 2048 --model-out artifacts/ppo_humanoid_stand
 ./scripts/evaluate_learned_policy.sh --model-path artifacts/ppo_humanoid_stand.zip --episodes 5
+./scripts/evaluate_perturbation_sweep.sh --model-path artifacts/ppo_humanoid_stand.zip --episodes 10
+./scripts/play_policy.sh --model-path artifacts/ppo_humanoid_stand.zip --steps 1000 --hold-open
 ```
 
 Useful smoke-test options:

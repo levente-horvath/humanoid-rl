@@ -51,6 +51,30 @@ def parse_args() -> argparse.Namespace:
         help="Disable reset noise and push velocities during evaluation.",
     )
     parser.add_argument(
+        "--reset-noise-scale",
+        type=float,
+        default=None,
+        help="Override joint pose/velocity reset noise scale.",
+    )
+    parser.add_argument(
+        "--base-xy-noise-scale",
+        type=float,
+        default=None,
+        help="Override base x/y reset noise scale.",
+    )
+    parser.add_argument(
+        "--base-tilt-noise-scale",
+        type=float,
+        default=None,
+        help="Override base roll/pitch reset noise scale.",
+    )
+    parser.add_argument(
+        "--push-velocity-scale",
+        type=float,
+        default=None,
+        help="Override initial push velocity scale.",
+    )
+    parser.add_argument(
         "--action-scale",
         type=float,
         default=0.25,
@@ -165,6 +189,10 @@ def evaluate_model_path(
     action_scale: float,
     max_steps: int,
     deterministic: bool,
+    reset_noise_scale: float | None = None,
+    base_xy_noise_scale: float | None = None,
+    base_tilt_noise_scale: float | None = None,
+    push_velocity_scale: float | None = None,
 ) -> dict[str, object]:
     from humanoid_rl.env import HumanoidStandEnv
 
@@ -204,6 +232,14 @@ def evaluate_model_path(
                     "push_velocity_scale": 0.0,
                 }
             )
+        if reset_noise_scale is not None:
+            env_kwargs["reset_noise_scale"] = reset_noise_scale
+        if base_xy_noise_scale is not None:
+            env_kwargs["base_xy_noise_scale"] = base_xy_noise_scale
+        if base_tilt_noise_scale is not None:
+            env_kwargs["base_tilt_noise_scale"] = base_tilt_noise_scale
+        if push_velocity_scale is not None:
+            env_kwargs["push_velocity_scale"] = push_velocity_scale
         env = HumanoidStandEnv(**env_kwargs)
         observation, info = env.reset(seed=seed + episode_index, options=reset_options)
 
@@ -247,6 +283,13 @@ def evaluate_model_path(
         action_scale=action_scale,
         max_steps=max_steps,
     )
+    summary["reset_scales"] = {
+        "reset_noise_scale": reset_noise_scale,
+        "base_xy_noise_scale": base_xy_noise_scale,
+        "base_tilt_noise_scale": base_tilt_noise_scale,
+        "push_velocity_scale": push_velocity_scale,
+    }
+    return summary
 
 
 def main() -> None:
@@ -268,6 +311,10 @@ def main() -> None:
             sample_command=args.sample_command,
             clean_reset=args.clean_reset,
             action_scale=args.action_scale,
+            reset_noise_scale=args.reset_noise_scale,
+            base_xy_noise_scale=args.base_xy_noise_scale,
+            base_tilt_noise_scale=args.base_tilt_noise_scale,
+            push_velocity_scale=args.push_velocity_scale,
             max_steps=args.max_steps,
             deterministic=not args.stochastic,
         )

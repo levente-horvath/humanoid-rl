@@ -43,6 +43,10 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable reset noise and push velocities during playback.",
     )
+    parser.add_argument("--reset-noise-scale", type=float, default=None)
+    parser.add_argument("--base-xy-noise-scale", type=float, default=None)
+    parser.add_argument("--base-tilt-noise-scale", type=float, default=None)
+    parser.add_argument("--push-velocity-scale", type=float, default=None)
     parser.add_argument(
         "--action-scale",
         type=float,
@@ -94,6 +98,14 @@ def main() -> None:
                 "push_velocity_scale": 0.0,
             }
         )
+    if args.reset_noise_scale is not None:
+        env_kwargs["reset_noise_scale"] = args.reset_noise_scale
+    if args.base_xy_noise_scale is not None:
+        env_kwargs["base_xy_noise_scale"] = args.base_xy_noise_scale
+    if args.base_tilt_noise_scale is not None:
+        env_kwargs["base_tilt_noise_scale"] = args.base_tilt_noise_scale
+    if args.push_velocity_scale is not None:
+        env_kwargs["push_velocity_scale"] = args.push_velocity_scale
     env = HumanoidStandEnv(**env_kwargs)
     reset_options: dict[str, object] = {"sample_command": args.sample_command}
     if not args.sample_command:
