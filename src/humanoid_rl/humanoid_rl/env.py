@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import sys
+import time
 from typing import Any
 
 def _add_repo_venv_site_packages() -> None:
@@ -32,6 +33,7 @@ DEFAULT_COMMAND_BOUNDS = {
     "linear_x": (-0.3, 0.3),
     "yaw_rate": (-0.6, 0.6),
 }
+NOMINAL_TORSO_HEIGHT = 0.91
 RESET_POSE = STAND_POSITIONS.copy()
 
 
@@ -155,9 +157,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         self.command[:] = self._resolve_command()
         self.data.qpos[:7] = self._sample_base_pose(options, command=self.command)
+        reset_noise_scale = float(options.get("reset_noise_scale", self.reset_noise_scale))
         pose_noise = self.np_random.uniform(
-            low=-self.reset_noise_scale,
-            high=self.reset_noise_scale,
+            low=-reset_noise_scale,
+            high=reset_noise_scale,
             size=self.joint_count,
         )
         velocity_noise = self._sample_velocity_noise(options, command=self.command)
@@ -224,6 +227,18 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             self._viewer = mujoco.viewer.launch_passive(self.model, self.data)
 
         self._viewer.sync()
+
+    def hold_viewer_open(self) -> None:
+        if self.render_mode != "human":
+            return
+
+        self.render()
+        if self._viewer is None:
+            return
+
+        while self._viewer.is_running():
+            self._viewer.sync()
+            time.sleep(1.0 / float(self.metadata["render_fps"]))
 
     def close(self) -> None:
         if self._viewer is not None:
@@ -292,7 +307,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         yaw_rate_error = yaw_rate - float(self.command[1])
         command_tracking = np.exp(-(3.0 * velocity_error**2 + 0.8 * yaw_rate_error**2))
         control_cost = 0.005 * float(np.mean(np.square(action)))
-        height_score = max(0.0, 1.0 - abs(torso_height - 1.0))
+        height_score = max(0.0, 1.0 - abs(torso_height - NOMINAL_TORSO_HEIGHT))
         foot_contacts = self._foot_contacts()
         support_count = float(np.sum(foot_contacts))
         command_speed = abs(float(self.command[0])) + 0.5 * abs(float(self.command[1]))
@@ -425,12 +440,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         pitch = self.np_random.uniform(-base_tilt_noise_scale, base_tilt_noise_scale)
         pitch -= 0.04 * float(np.clip(command[0], -0.25, 0.25) / 0.25)
         quaternion = _roll_pitch_to_quaternion(roll, pitch)
-        return np.array([x_position, y_position, 1.0, *quaternion], dtype=np.float64)
+        return np.array([x_position, y_position, NOMINAL_TORSO_HEIGHT, *quaternion], dtype=np.float64)
 
     def _sample_velocity_noise(self, options: dict[str, Any], *, command: np.ndarray) -> np.ndarray:
+        reset_noise_scale = float(options.get("reset_noise_scale", self.reset_noise_scale))
         joint_velocity_noise = self.np_random.uniform(
-            low=-self.reset_noise_scale,
-            high=self.reset_noise_scale,
+            low=-reset_noise_scale,
+            high=reset_noise_scale,
             size=self.data.qvel.shape[0],
         )
         command_velocity_scale = float(options.get("command_velocity_scale", 0.35))

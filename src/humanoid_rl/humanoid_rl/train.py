@@ -42,6 +42,21 @@ def parse_args() -> argparse.Namespace:
         help="Enable passive MuJoCo viewer rendering during the rollout.",
     )
     parser.add_argument(
+        "--hold-open",
+        action="store_true",
+        help="Keep the MuJoCo viewer open after the rollout ends.",
+    )
+    parser.add_argument(
+        "--hold-at-reset",
+        action="store_true",
+        help="Render the reset pose and wait before taking any rollout steps.",
+    )
+    parser.add_argument(
+        "--clean-reset",
+        action="store_true",
+        help="Disable reset pose noise, base tilt noise, and push velocity noise.",
+    )
+    parser.add_argument(
         "--action-scale",
         type=float,
         default=0.15,
@@ -72,8 +87,26 @@ def main() -> None:
     }
     if args.sample_command:
         reset_options.pop("command")
+    if args.clean_reset:
+        reset_options.update(
+            {
+                "reset_noise_scale": 0.0,
+                "base_xy_noise_scale": 0.0,
+                "base_tilt_noise_scale": 0.0,
+                "push_velocity_scale": 0.0,
+            }
+        )
 
     observation, info = env.reset(seed=args.seed, options=reset_options)
+    initial_info = info
+
+    if args.render and args.hold_at_reset:
+        env.render()
+        print("Reset pose rendered. Close the MuJoCo viewer window or press Ctrl-C to continue.")
+        try:
+            env.hold_viewer_open()
+        except KeyboardInterrupt:
+            pass
 
     total_reward = 0.0
     final_reward_terms = info["reward_terms"]
@@ -108,6 +141,13 @@ def main() -> None:
         if terminated or truncated:
             break
 
+    if args.render and args.hold_open:
+        print("Rollout finished. Close the MuJoCo viewer window or press Ctrl-C to exit.")
+        try:
+            env.hold_viewer_open()
+        except KeyboardInterrupt:
+            pass
+
     env.close()
 
     if args.dump_final_observation is not None:
@@ -119,6 +159,10 @@ def main() -> None:
     print(f"terminated={info['terminated']}")
     print(f"truncated={info['truncated']}")
     print(f"policy={args.policy}")
+    print(f"initial_command={json.dumps(initial_info['command'])}")
+    print(f"initial_torso_height={initial_info['torso_height']:.4f}")
+    print(f"initial_upright_cosine={initial_info['upright_cosine']:.4f}")
+    print(f"initial_foot_contacts={json.dumps(initial_info['foot_contacts'])}")
     print(f"command={json.dumps(info['command'])}")
     print(f"foot_contacts={json.dumps(info['foot_contacts'])}")
     print(f"total_reward={total_reward:.4f}")

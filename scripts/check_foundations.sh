@@ -16,6 +16,7 @@ echo "Checking Python syntax..."
 python3 -m py_compile \
   src/humanoid_rl/humanoid_rl/env.py \
   src/humanoid_rl/humanoid_rl/evaluate_policy.py \
+  src/humanoid_rl/humanoid_rl/play_policy.py \
   src/humanoid_rl/humanoid_rl/policy_interface.py \
   src/humanoid_rl/humanoid_rl/train.py \
   src/humanoid_rl/humanoid_rl/train_ppo.py \

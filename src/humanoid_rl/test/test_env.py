@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from humanoid_rl.env import DEFAULT_COMMAND, DEFAULT_COMMAND_BOUNDS, HumanoidStandEnv
+from humanoid_rl.env import (
+    DEFAULT_COMMAND,
+    DEFAULT_COMMAND_BOUNDS,
+    NOMINAL_TORSO_HEIGHT,
+    HumanoidStandEnv,
+)
 from humanoid_rl.policy_interface import (
     JOINT_LIMITS_HIGH,
     JOINT_LIMITS_LOW,
@@ -26,7 +31,7 @@ def test_reset_returns_observation_matching_space() -> None:
     assert env.observation_space.contains(observation)
     assert info["step_count"] == 0
     assert info["command"] == DEFAULT_COMMAND.tolist()
-    assert info["foot_contacts"] == [0.0, 0.0]
+    assert info["foot_contacts"] == [1.0, 1.0]
 
     env.close()
 
@@ -216,6 +221,31 @@ def test_reset_options_can_disable_new_base_and_push_noise() -> None:
     )
 
     np.testing.assert_allclose(observation[28:32], np.array([1.0, 0.0, 0.0, 0.0]))
+    env.close()
+
+
+def test_clean_reset_starts_with_feet_on_floor() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=10,
+    )
+
+    _, info = env.reset(seed=0)
+
+    assert info["foot_contacts"] == [1.0, 1.0]
+    assert info["torso_height"] == NOMINAL_TORSO_HEIGHT
+    env.close()
+
+
+def test_reset_options_can_disable_joint_pose_noise() -> None:
+    env = HumanoidStandEnv(reset_noise_scale=0.05, max_episode_steps=10)
+
+    observation, _ = env.reset(seed=0, options={"reset_noise_scale": 0.0})
+
+    np.testing.assert_allclose(observation[:14], STAND_POSITIONS)
     env.close()
 
 

@@ -44,7 +44,7 @@
             <joint name="left_ankle_pitch_joint" type="hinge" axis="0 1 0" range="-0.8 0.6"/>
             <body name="left_foot_roll_link">
               <joint name="left_ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.4 0.4"/>
-              <geom name="left_foot_geom" type="box" pos="0.07 0 -0.025" size="0.09 0.04 0.025" mass="1.0" material="accent_orange"/>
+              <geom name="left_foot_geom" type="box" pos="0.04 0 -0.025" size="0.14 0.055 0.025" mass="1.2" material="accent_orange"/>
             </body>
           </body>
         </body>
@@ -62,7 +62,7 @@
             <joint name="right_ankle_pitch_joint" type="hinge" axis="0 1 0" range="-0.8 0.6"/>
             <body name="right_foot_roll_link">
               <joint name="right_ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.4 0.4"/>
-              <geom name="right_foot_geom" type="box" pos="0.07 0 -0.025" size="0.09 0.04 0.025" mass="1.0" material="accent_orange"/>
+              <geom name="right_foot_geom" type="box" pos="0.04 0 -0.025" size="0.14 0.055 0.025" mass="1.2" material="accent_orange"/>
             </body>
           </body>
         </body>
@@ -87,6 +87,11 @@
       </body>
     </body>
   </worldbody>
+
+  <contact>
+    <exclude body1="left_lower_leg_link" body2="left_foot_roll_link"/>
+    <exclude body1="right_lower_leg_link" body2="right_foot_roll_link"/>
+  </contact>
 
   <actuator>
     <position name="left_hip_roll_motor" joint="left_hip_roll_joint" kp="180" ctrlrange="-0.5 0.5"/>

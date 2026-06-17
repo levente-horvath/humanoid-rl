@@ -27,6 +27,7 @@ setup(
             "train = humanoid_rl.train:main",
             "train_ppo = humanoid_rl.train_ppo:main",
             "evaluate_policy = humanoid_rl.evaluate_policy:main",
+            "play_policy = humanoid_rl.play_policy:main",
         ],
     },
 )
