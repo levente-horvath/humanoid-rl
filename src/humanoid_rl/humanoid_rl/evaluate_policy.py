@@ -74,6 +74,9 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Override initial push velocity scale.",
     )
+    parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument("--disturbance-interval-steps", type=int, default=0)
+    parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
         "--action-scale",
         type=float,
@@ -193,6 +196,9 @@ def evaluate_model_path(
     base_xy_noise_scale: float | None = None,
     base_tilt_noise_scale: float | None = None,
     push_velocity_scale: float | None = None,
+    disturbance_force_scale: float = 0.0,
+    disturbance_interval_steps: int = 0,
+    disturbance_duration_steps: int = 1,
 ) -> dict[str, object]:
     from humanoid_rl.env import HumanoidStandEnv
 
@@ -222,6 +228,9 @@ def evaluate_model_path(
         env_kwargs = {
             "max_episode_steps": max_steps,
             "action_scale": action_scale,
+            "disturbance_force_scale": disturbance_force_scale,
+            "disturbance_interval_steps": disturbance_interval_steps,
+            "disturbance_duration_steps": disturbance_duration_steps,
         }
         if clean_reset:
             env_kwargs.update(
@@ -270,11 +279,12 @@ def evaluate_model_path(
                 "mean_forward_velocity": info["mean_forward_velocity"],
                 "mean_abs_velocity_error": info["mean_abs_velocity_error"],
                 "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
+                "disturbance_count": info["disturbance_count"],
             }
         )
         env.close()
 
-    return summarize_episodes(
+    summary = summarize_episodes(
         episodes_data,
         model_path=model_path,
         deterministic=deterministic,
@@ -288,6 +298,11 @@ def evaluate_model_path(
         "base_xy_noise_scale": base_xy_noise_scale,
         "base_tilt_noise_scale": base_tilt_noise_scale,
         "push_velocity_scale": push_velocity_scale,
+    }
+    summary["disturbance"] = {
+        "force_scale": disturbance_force_scale,
+        "interval_steps": disturbance_interval_steps,
+        "duration_steps": disturbance_duration_steps,
     }
     return summary
 
@@ -315,6 +330,9 @@ def main() -> None:
             base_xy_noise_scale=args.base_xy_noise_scale,
             base_tilt_noise_scale=args.base_tilt_noise_scale,
             push_velocity_scale=args.push_velocity_scale,
+            disturbance_force_scale=args.disturbance_force_scale,
+            disturbance_interval_steps=args.disturbance_interval_steps,
+            disturbance_duration_steps=args.disturbance_duration_steps,
             max_steps=args.max_steps,
             deterministic=not args.stochastic,
         )

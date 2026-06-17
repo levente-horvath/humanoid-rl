@@ -294,3 +294,66 @@ def test_reset_with_base_noise_is_seed_deterministic() -> None:
 
     np.testing.assert_allclose(observation_a, observation_b)
     env.close()
+
+
+def test_timed_disturbance_applies_horizontal_force_for_configured_duration() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        disturbance_force_scale=20.0,
+        disturbance_interval_steps=3,
+        disturbance_duration_steps=2,
+        max_episode_steps=10,
+    )
+    env.reset(seed=4)
+
+    _, _, _, _, info_1 = env.step(np.zeros(env.action_space.shape))
+    _, _, _, _, info_2 = env.step(np.zeros(env.action_space.shape))
+    _, _, _, _, info_3 = env.step(np.zeros(env.action_space.shape))
+    _, _, _, _, info_4 = env.step(np.zeros(env.action_space.shape))
+    _, _, _, _, info_5 = env.step(np.zeros(env.action_space.shape))
+
+    assert info_1["disturbance_count"] == 0
+    assert info_2["disturbance_count"] == 0
+    assert info_3["disturbance_count"] == 1
+    assert info_4["disturbance_count"] == 1
+    assert info_5["disturbance_count"] == 1
+    force_3 = np.asarray(info_3["applied_disturbance_force"])
+    force_4 = np.asarray(info_4["applied_disturbance_force"])
+    np.testing.assert_allclose(force_3, force_4)
+    assert 10.0 <= np.linalg.norm(force_3) <= 20.0
+    assert force_3[2] == 0.0
+    np.testing.assert_allclose(info_5["applied_disturbance_force"], np.zeros(3))
+    env.close()
+
+
+def test_timed_disturbance_is_seed_deterministic() -> None:
+    env = HumanoidStandEnv(
+        disturbance_force_scale=15.0,
+        disturbance_interval_steps=1,
+        max_episode_steps=2,
+    )
+
+    env.reset(seed=9)
+    _, _, _, _, info_a = env.step(np.zeros(env.action_space.shape))
+    env.reset(seed=9)
+    _, _, _, _, info_b = env.step(np.zeros(env.action_space.shape))
+
+    np.testing.assert_allclose(
+        info_a["applied_disturbance_force"],
+        info_b["applied_disturbance_force"],
+    )
+    env.close()
+
+
+def test_disturbance_force_scale_can_be_updated_for_training_curriculum() -> None:
+    env = HumanoidStandEnv(disturbance_force_scale=0.0, max_episode_steps=2)
+
+    env.set_disturbance_force_scale(25.0)
+
+    assert env.disturbance_force_scale == 25.0
+    with np.testing.assert_raises_regex(ValueError, "non-negative"):
+        env.set_disturbance_force_scale(-1.0)
+    env.close()

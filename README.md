@@ -10,6 +10,8 @@ The project is intentionally stripped back. The supported workflow is now:
 3. train one PPO checkpoint
 4. evaluate that checkpoint with seeded episodes
 
+See [diagrams/research_core_workflow.md](/Users/leventehorvath/repos/humanoid-rl/diagrams/research_core_workflow.md) for the current workflow diagram.
+
 Anything beyond that, including full training orchestration, checkpoint sweeps,
 plot dashboards, and Gazebo playback, has been removed from the active workflow
 until the environment and standing task are mature enough to justify it.
@@ -22,6 +24,7 @@ until the environment and standing task are mature enough to justify it.
 - `src/humanoid_rl/humanoid_rl/train.py`: smoke rollout and reward inspection
 - `src/humanoid_rl/humanoid_rl/train_ppo.py`: minimal PPO training entry point
 - `src/humanoid_rl/humanoid_rl/evaluate_policy.py`: seeded checkpoint evaluation
+- `src/humanoid_rl/humanoid_rl/play_policy.py`: MuJoCo viewer playback for a checkpoint
 - `docs/joints.md`: canonical joint order and naming
 
 ## Setup
@@ -59,6 +62,56 @@ Evaluate a saved checkpoint:
 ./scripts/evaluate_learned_policy.sh \
   --model-path artifacts/ppo_humanoid_stand.zip \
   --episodes 5
+```
+
+Sweep perturbation strength:
+
+```bash
+./scripts/evaluate_perturbation_sweep.sh \
+  --model-path artifacts/ppo_humanoid_stand_lowstd_2k.zip \
+  --episodes 10 \
+  --summary-json artifacts/standing_perturbation_sweep.json
+```
+
+Fine-tune the standing checkpoint against seeded horizontal force pulses:
+
+```bash
+./scripts/run_phase3_ppo.sh \
+  --resume-from artifacts/ppo_humanoid_stand_lowstd_2k.zip \
+  --total-timesteps 20000 \
+  --disturbance-force-scale 150 \
+  --disturbance-curriculum-start 50 \
+  --disturbance-interval-steps 100 \
+  --disturbance-duration-steps 5 \
+  --model-out artifacts/ppo_humanoid_stand_robust \
+  --eval-summary-json artifacts/ppo_humanoid_stand_robust_eval.json
+```
+
+Visually inspect those same force pulses:
+
+```bash
+./scripts/play_policy.sh \
+  --model-path artifacts/ppo_humanoid_stand_robust.zip \
+  --steps 1000 \
+  --clean-reset \
+  --disturbance-force-scale 150 \
+  --disturbance-interval-steps 100 \
+  --disturbance-duration-steps 5 \
+  --hold-open
+```
+
+`disturbance-force-scale` is the maximum horizontal force in newtons. Each
+pulse samples a seeded direction and a magnitude between 50% and 100% of that
+scale, then applies it to the torso for the configured number of environment
+steps.
+
+Open a trained checkpoint in the MuJoCo viewer:
+
+```bash
+./scripts/play_policy.sh \
+  --model-path artifacts/ppo_humanoid_stand.zip \
+  --steps 1000 \
+  --hold-open
 ```
 
 ## Current Intent

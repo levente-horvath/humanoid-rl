@@ -10,7 +10,7 @@ DEFAULT_MULTIPLIERS = "0,0.25,0.5,0.75,1.0,1.25,1.5,2.0"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Evaluate a checkpoint across increasing reset perturbation levels."
+        description="Evaluate a checkpoint across increasing perturbation levels."
     )
     parser.add_argument(
         "--model-path",
@@ -29,6 +29,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--base-xy-noise-scale", type=float, default=0.01)
     parser.add_argument("--base-tilt-noise-scale", type=float, default=0.08)
     parser.add_argument("--push-velocity-scale", type=float, default=0.08)
+    parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument("--disturbance-interval-steps", type=int, default=0)
+    parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument("--action-scale", type=float, default=0.25)
     parser.add_argument("--max-steps", type=int, default=1_000)
     parser.add_argument("--min-success-rate", type=float, default=0.8)
@@ -64,6 +67,7 @@ def main() -> None:
             "base_xy_noise_scale": args.base_xy_noise_scale * multiplier,
             "base_tilt_noise_scale": args.base_tilt_noise_scale * multiplier,
             "push_velocity_scale": args.push_velocity_scale * multiplier,
+            "disturbance_force_scale": args.disturbance_force_scale * multiplier,
         }
         summary = evaluate_model_path(
             model_path=args.model_path,
@@ -76,6 +80,8 @@ def main() -> None:
             action_scale=args.action_scale,
             max_steps=args.max_steps,
             deterministic=True,
+            disturbance_interval_steps=args.disturbance_interval_steps,
+            disturbance_duration_steps=args.disturbance_duration_steps,
             **scales,
         )
         passed = float(summary["success_rate"]) >= args.min_success_rate
@@ -105,7 +111,10 @@ def main() -> None:
             "base_xy_noise_scale": args.base_xy_noise_scale,
             "base_tilt_noise_scale": args.base_tilt_noise_scale,
             "push_velocity_scale": args.push_velocity_scale,
+            "disturbance_force_scale": args.disturbance_force_scale,
         },
+        "disturbance_interval_steps": args.disturbance_interval_steps,
+        "disturbance_duration_steps": args.disturbance_duration_steps,
         "max_passing_multiplier": max(passed_multipliers) if passed_multipliers else None,
         "results": results,
     }

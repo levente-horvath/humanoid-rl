@@ -90,6 +90,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_xy_noise_scale: float = 0.01,
         base_tilt_noise_scale: float = 0.08,
         push_velocity_scale: float = 0.08,
+        disturbance_force_scale: float = 0.0,
+        disturbance_interval_steps: int = 0,
+        disturbance_duration_steps: int = 1,
         action_blend: float = 0.25,
         action_scale: float = 0.25,
         max_episode_steps: int = 1_000,
@@ -101,6 +104,15 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.base_xy_noise_scale = base_xy_noise_scale
         self.base_tilt_noise_scale = base_tilt_noise_scale
         self.push_velocity_scale = push_velocity_scale
+        if disturbance_force_scale < 0.0:
+            raise ValueError("disturbance_force_scale must be non-negative")
+        if disturbance_interval_steps < 0:
+            raise ValueError("disturbance_interval_steps must be non-negative")
+        if disturbance_duration_steps < 1:
+            raise ValueError("disturbance_duration_steps must be at least 1")
+        self.disturbance_force_scale = disturbance_force_scale
+        self.disturbance_interval_steps = disturbance_interval_steps
+        self.disturbance_duration_steps = disturbance_duration_steps
         self.action_blend = action_blend
         self.action_scale = action_scale
         self.max_episode_steps = max_episode_steps
@@ -144,6 +156,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._episode_abs_velocity_error_sum = 0.0
         self._episode_abs_yaw_rate_error_sum = 0.0
         self._episode_forward_velocity_sum = 0.0
+        self._disturbance_steps_remaining = 0
+        self._disturbance_count = 0
+        self._active_disturbance_force = np.zeros(3, dtype=np.float64)
+        self._applied_disturbance_force = np.zeros(3, dtype=np.float64)
 
     def reset(
         self,
@@ -170,6 +186,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.data.qpos[7:] = RESET_POSE + pose_noise
         self.data.qvel[:] = velocity_noise
         self.data.ctrl[:] = RESET_POSE.copy()
+        self.data.xfrc_applied.fill(0.0)
         self._previous_action.fill(0.0)
         self._current_targets = self.data.qpos[7:].copy()
 
@@ -179,6 +196,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._episode_abs_velocity_error_sum = 0.0
         self._episode_abs_yaw_rate_error_sum = 0.0
         self._episode_forward_velocity_sum = 0.0
+        self._disturbance_steps_remaining = 0
+        self._disturbance_count = 0
+        self._active_disturbance_force.fill(0.0)
+        self._applied_disturbance_force.fill(0.0)
 
         observation = self._get_observation()
         info = self._build_info(terminated=False, truncated=False)
@@ -190,6 +211,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         desired_targets = normalized_action_to_joint_positions(effective_action)
         applied_targets = self._blend_action_targets(desired_targets)
         self.data.ctrl[:] = applied_targets
+
+        self._update_disturbance()
 
         for _ in range(self.frame_skip):
             mujoco.mj_step(self.model, self.data)
@@ -288,7 +311,38 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "mean_forward_velocity": float(mean_forward_velocity),
             "mean_abs_velocity_error": float(mean_abs_velocity_error),
             "mean_abs_yaw_rate_error": float(mean_abs_yaw_rate_error),
+            "disturbance_count": self._disturbance_count,
+            "applied_disturbance_force": self._applied_disturbance_force.copy().tolist(),
         }
+
+    def _update_disturbance(self) -> None:
+        self.data.xfrc_applied.fill(0.0)
+        self._applied_disturbance_force.fill(0.0)
+
+        next_step = self._step_count + 1
+        if (
+            self._disturbance_steps_remaining == 0
+            and self.disturbance_force_scale > 0.0
+            and self.disturbance_interval_steps > 0
+            and next_step % self.disturbance_interval_steps == 0
+        ):
+            angle = self.np_random.uniform(-np.pi, np.pi)
+            magnitude = self.np_random.uniform(
+                0.5 * self.disturbance_force_scale,
+                self.disturbance_force_scale,
+            )
+            self._active_disturbance_force[:] = [
+                magnitude * np.cos(angle),
+                magnitude * np.sin(angle),
+                0.0,
+            ]
+            self._disturbance_steps_remaining = self.disturbance_duration_steps
+            self._disturbance_count += 1
+
+        if self._disturbance_steps_remaining > 0:
+            self._applied_disturbance_force[:] = self._active_disturbance_force
+            self.data.xfrc_applied[self.base_body_id, :3] = self._applied_disturbance_force
+            self._disturbance_steps_remaining -= 1
 
     def _get_observation(self) -> np.ndarray:
         return build_policy_observation(
@@ -405,6 +459,12 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "linear_x": linear_x_bounds,
             "yaw_rate": yaw_rate_bounds,
         }
+
+    def set_disturbance_force_scale(self, force_scale: float) -> None:
+        force_scale = float(force_scale)
+        if force_scale < 0.0:
+            raise ValueError("disturbance force scale must be non-negative")
+        self.disturbance_force_scale = force_scale
 
     def _remember_reset_command_options(self, options: dict[str, Any]) -> None:
         if "sample_command" in options:

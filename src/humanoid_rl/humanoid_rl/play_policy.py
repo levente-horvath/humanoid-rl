@@ -47,6 +47,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--base-xy-noise-scale", type=float, default=None)
     parser.add_argument("--base-tilt-noise-scale", type=float, default=None)
     parser.add_argument("--push-velocity-scale", type=float, default=None)
+    parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument("--disturbance-interval-steps", type=int, default=0)
+    parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
         "--action-scale",
         type=float,
@@ -88,6 +91,9 @@ def main() -> None:
         "render_mode": "human",
         "max_episode_steps": args.steps,
         "action_scale": args.action_scale,
+        "disturbance_force_scale": args.disturbance_force_scale,
+        "disturbance_interval_steps": args.disturbance_interval_steps,
+        "disturbance_duration_steps": args.disturbance_duration_steps,
     }
     if args.clean_reset:
         env_kwargs.update(
@@ -140,6 +146,7 @@ def main() -> None:
     print(f"total_reward={total_reward:.4f}")
     print(f"torso_height={info['torso_height']:.4f}")
     print(f"upright_cosine={info['upright_cosine']:.4f}")
+    print(f"disturbance_count={info['disturbance_count']}")
 
 
 if __name__ == "__main__":

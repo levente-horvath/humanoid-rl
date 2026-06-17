@@ -52,6 +52,21 @@ def parse_args() -> argparse.Namespace:
         default=0.25,
         help="Scale applied to policy actions before converting them to joint targets.",
     )
+    parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument(
+        "--disturbance-curriculum-start",
+        type=float,
+        default=None,
+        help="Linearly increase force scale from this value to --disturbance-force-scale.",
+    )
+    parser.add_argument("--disturbance-interval-steps", type=int, default=0)
+    parser.add_argument("--disturbance-duration-steps", type=int, default=1)
+    parser.add_argument(
+        "--resume-from",
+        type=Path,
+        default=None,
+        help="Continue training an existing PPO checkpoint instead of initializing a new policy.",
+    )
     parser.add_argument(
         "--model-out",
         type=Path,
@@ -98,8 +113,16 @@ def _make_env(
     sample_command: bool,
     clean_reset: bool,
     action_scale: float,
+    disturbance_force_scale: float,
+    disturbance_interval_steps: int,
+    disturbance_duration_steps: int,
 ) -> HumanoidStandEnv:
-    env_kwargs = {"action_scale": action_scale}
+    env_kwargs = {
+        "action_scale": action_scale,
+        "disturbance_force_scale": disturbance_force_scale,
+        "disturbance_interval_steps": disturbance_interval_steps,
+        "disturbance_duration_steps": disturbance_duration_steps,
+    }
     if clean_reset:
         env_kwargs.update(
             {
@@ -129,12 +152,18 @@ def _evaluate_model(
     episodes: int,
     seed: int,
     model_path: Path,
+    disturbance_force_scale: float,
+    disturbance_interval_steps: int,
+    disturbance_duration_steps: int,
 ) -> dict[str, object]:
     episode_metrics: list[dict[str, object]] = []
     for episode_index in range(episodes):
         env_kwargs = {
             "max_episode_steps": max_steps,
             "action_scale": action_scale,
+            "disturbance_force_scale": disturbance_force_scale,
+            "disturbance_interval_steps": disturbance_interval_steps,
+            "disturbance_duration_steps": disturbance_duration_steps,
         }
         if clean_reset:
             env_kwargs.update(
@@ -177,6 +206,7 @@ def _evaluate_model(
                 "mean_forward_velocity": info["mean_forward_velocity"],
                 "mean_abs_velocity_error": info["mean_abs_velocity_error"],
                 "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
+                "disturbance_count": info["disturbance_count"],
             }
         )
         env.close()
@@ -195,6 +225,7 @@ def _evaluate_model(
 def main() -> None:
     try:
         from stable_baselines3 import PPO
+        from stable_baselines3.common.callbacks import BaseCallback
         from stable_baselines3.common.monitor import Monitor
     except ImportError as exc:
         raise SystemExit(
@@ -202,7 +233,32 @@ def main() -> None:
         ) from exc
 
     args = parse_args()
+    if args.disturbance_curriculum_start is not None:
+        if args.disturbance_curriculum_start < 0.0:
+            raise SystemExit("--disturbance-curriculum-start must be non-negative")
+        if args.disturbance_curriculum_start > args.disturbance_force_scale:
+            raise SystemExit(
+                "--disturbance-curriculum-start must not exceed --disturbance-force-scale"
+            )
     args.model_out.parent.mkdir(parents=True, exist_ok=True)
+
+    class LinearDisturbanceCurriculum(BaseCallback):
+        def __init__(self, start: float, target: float) -> None:
+            super().__init__()
+            self.start = start
+            self.target = target
+
+        def _on_step(self) -> bool:
+            progress = 1.0 - self.model._current_progress_remaining
+            force_scale = self.start + progress * (self.target - self.start)
+            self.training_env.env_method("set_disturbance_force_scale", force_scale)
+            return True
+
+    training_force_scale = (
+        args.disturbance_curriculum_start
+        if args.disturbance_curriculum_start is not None
+        else args.disturbance_force_scale
+    )
 
     train_env = Monitor(
         _make_env(
@@ -211,6 +267,9 @@ def main() -> None:
             sample_command=args.sample_command,
             clean_reset=args.clean_reset,
             action_scale=args.action_scale,
+            disturbance_force_scale=training_force_scale,
+            disturbance_interval_steps=args.disturbance_interval_steps,
+            disturbance_duration_steps=args.disturbance_duration_steps,
         )
     )
 
@@ -221,21 +280,35 @@ def main() -> None:
         },
         "log_std_init": args.log_std_init,
     }
-    model = PPO(
-        policy="MlpPolicy",
-        env=train_env,
-        verbose=1,
-        seed=args.seed,
-        n_steps=256,
-        batch_size=64,
-        learning_rate=3e-4,
-        gamma=0.99,
-        gae_lambda=0.95,
-        policy_kwargs=policy_kwargs,
-    )
+    if args.resume_from is not None:
+        if not args.resume_from.exists():
+            raise SystemExit(f"Checkpoint not found: {args.resume_from}")
+        model = PPO.load(str(args.resume_from), env=train_env)
+    else:
+        model = PPO(
+            policy="MlpPolicy",
+            env=train_env,
+            verbose=1,
+            seed=args.seed,
+            n_steps=256,
+            batch_size=64,
+            learning_rate=3e-4,
+            gamma=0.99,
+            gae_lambda=0.95,
+            policy_kwargs=policy_kwargs,
+        )
     model.learn(
         total_timesteps=args.total_timesteps,
         progress_bar=False,
+        reset_num_timesteps=args.resume_from is None,
+        callback=(
+            LinearDisturbanceCurriculum(
+                args.disturbance_curriculum_start,
+                args.disturbance_force_scale,
+            )
+            if args.disturbance_curriculum_start is not None
+            else None
+        ),
     )
     model.save(str(args.model_out))
     train_env.close()
@@ -246,6 +319,9 @@ def main() -> None:
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
         action_scale=args.action_scale,
+        disturbance_force_scale=args.disturbance_force_scale,
+        disturbance_interval_steps=args.disturbance_interval_steps,
+        disturbance_duration_steps=args.disturbance_duration_steps,
     )
     observation, info = rollout_env.reset(seed=args.seed)
     total_reward = 0.0
@@ -270,6 +346,9 @@ def main() -> None:
         episodes=args.eval_episodes,
         seed=args.seed,
         model_path=args.model_out,
+        disturbance_force_scale=args.disturbance_force_scale,
+        disturbance_interval_steps=args.disturbance_interval_steps,
+        disturbance_duration_steps=args.disturbance_duration_steps,
     )
     if args.eval_summary_json is not None:
         args.eval_summary_json.parent.mkdir(parents=True, exist_ok=True)
@@ -289,6 +368,13 @@ def main() -> None:
         "clean_reset": args.clean_reset,
         "action_scale": args.action_scale,
         "log_std_init": args.log_std_init,
+        "resume_from": str(args.resume_from) if args.resume_from is not None else None,
+        "disturbance": {
+            "force_scale": args.disturbance_force_scale,
+            "curriculum_start": args.disturbance_curriculum_start,
+            "interval_steps": args.disturbance_interval_steps,
+            "duration_steps": args.disturbance_duration_steps,
+        },
         "evaluation": evaluation_summary,
     }
     print(json.dumps(summary, indent=2, sort_keys=True))

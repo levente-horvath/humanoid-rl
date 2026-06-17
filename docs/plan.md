@@ -58,6 +58,15 @@ Exit criteria:
 - reward does not reward crouching, drifting, or violent actuation
 - failures can be reproduced from saved seeds
 
+### Gate 3B: Disturbance Recovery
+
+Exit criteria:
+
+- timed force pulses are deterministic for a fixed seed
+- checkpoint evaluations record the exact disturbance settings
+- a continued PPO checkpoint improves the force threshold without regressing
+  clean standing
+
 ### Gate 4: Controlled Command Experiments
 
 Exit criteria:

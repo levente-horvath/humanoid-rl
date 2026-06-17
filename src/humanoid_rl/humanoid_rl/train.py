@@ -62,6 +62,9 @@ def parse_args() -> argparse.Namespace:
         default=0.15,
         help="Scale applied to uniformly sampled actions in [-1, 1].",
     )
+    parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument("--disturbance-interval-steps", type=int, default=0)
+    parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
         "--dump-final-observation",
         type=Path,
@@ -80,7 +83,12 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    env = HumanoidStandEnv(render_mode="human" if args.render else None)
+    env = HumanoidStandEnv(
+        render_mode="human" if args.render else None,
+        disturbance_force_scale=args.disturbance_force_scale,
+        disturbance_interval_steps=args.disturbance_interval_steps,
+        disturbance_duration_steps=args.disturbance_duration_steps,
+    )
     reset_options = {
         "sample_command": args.sample_command,
         "command": np.array([args.command_x, args.command_yaw], dtype=np.float64),
@@ -135,6 +143,8 @@ def main() -> None:
                 "command": info["command"],
                 "foot_contacts": info["foot_contacts"],
                 "reward_terms": info["reward_terms"],
+                "disturbance_count": info["disturbance_count"],
+                "applied_disturbance_force": info["applied_disturbance_force"],
             }
         )
 
@@ -168,6 +178,7 @@ def main() -> None:
     print(f"total_reward={total_reward:.4f}")
     print(f"torso_height={info['torso_height']:.4f}")
     print(f"upright_cosine={info['upright_cosine']:.4f}")
+    print(f"disturbance_count={info['disturbance_count']}")
     print(f"reward_terms={json.dumps(final_reward_terms, sort_keys=True)}")
 
 
