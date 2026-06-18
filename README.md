@@ -1,7 +1,4 @@
-# Humanoid RL
-
-Humanoid RL is a small research project for teaching a simplified humanoid
-robot to stand, walk, and recover from pushes in simulation.
+Simulation project exploring humanoid locomotion, balance control, and push recovery in a simplified robotic model.
 
 The controller combines a hand-designed walking reference with a reinforcement
 learning policy. The reference gait provides a reasonable starting motion, and
