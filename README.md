@@ -124,11 +124,11 @@ Evaluate the phase reference without PPO residual actions:
   --summary-json artifacts/reference_gait_eval.json
 ```
 
-Run the guarded `0.03 m/s` curriculum frontier:
+Run the guarded `0.06 m/s` curriculum frontier:
 
 ```bash
 ./scripts/run_phase3_ppo.sh \
-  --command-x 0.03 \
+  --command-x 0.06 \
   --clean-reset \
   --action-scale 0.05 \
   --reward-scale 0.01 \
@@ -159,18 +159,20 @@ is retained for diagnosis but must not replace the best checkpoint.
 Standing is now the regression baseline. The walking curriculum validates
 `0.01`, `0.02`, then `0.03 m/s` commands with no yaw. Moving commands use
 explicit foot-space stance and swing trajectories, planar leg inverse
-kinematics, and lateral weight transfer, with PPO controlling the residual. The
+kinematics, lateral weight transfer, and a small command-directed center-of-mass
+lean, with PPO controlling the residual. The
 53-value observation
 also exposes episode-relative planar position, torso-relative foot positions,
 and contact flags so the policy can observe drift and whether a commanded step
 actually happened.
 
-Resets are neutral: commands no longer inject initial torso lean or forward
-velocity. The zero-residual reference survives 1,000 steps with 10 support
-alternations and 253 single-support frames, moves 10.6 cm forward, and drifts
-less than 5 mm laterally. Its mean speed of `0.0105 m/s` passes the `0.01` and
-`0.02 m/s` curriculum gates but not `0.03 m/s`; it falls at step 2,555 in a
-long rollout, so it is not a solved walk. Current PPO trials have not beaten
-this neutral reference at `0.03 m/s`. A checkpoint must survive, track episode
-mean velocity, and sustain support changes; standing still, rocking, shuffling,
-or briefly moving before a fall does not count.
+Resets are neutral: commands do not inject initial torso lean or forward
+velocity. The zero-residual reference survives 1,000 steps with 7 support
+alternations and 176 single-support frames, moves 16.8 cm forward, and drifts
+2.7 cm laterally. Its mean speed of `0.0168 m/s` passes the `0.01`, `0.02`, and
+`0.03 m/s` curriculum gates. It also survives 3,000 steps with 26 support
+alternations, but speed decays to `0.0093 m/s` over that longer rollout, so this
+is still a slow gait rather than solved walking. PPO must now improve the
+neutral reference toward the `0.06 m/s` frontier. A checkpoint must survive,
+track episode mean velocity, and sustain support changes; standing still,
+rocking, shuffling, or briefly moving before a fall does not count.

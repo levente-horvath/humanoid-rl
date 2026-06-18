@@ -518,7 +518,7 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
 
     env.step(np.zeros(env.action_space.shape))
 
-    assert env.data.ctrl[1] == pytest.approx(STAND_POSITIONS[1])
+    assert env.data.ctrl[1] > STAND_POSITIONS[1]
     assert env.data.ctrl[6] < STAND_POSITIONS[6]
     assert env.data.ctrl[7] > STAND_POSITIONS[7]
     assert env.data.ctrl[8] < STAND_POSITIONS[8]
@@ -571,7 +571,7 @@ def test_zero_residual_gait_moves_forward_from_neutral_reset() -> None:
         _, _, terminated, truncated, info = env.step(np.zeros(env.action_space.shape))
 
     assert terminated is False
-    assert info["forward_distance"] > 0.05
+    assert info["forward_distance"] > 0.12
     assert info["lateral_displacement"] < 0.05
     env.close()
 
@@ -583,6 +583,7 @@ def test_foot_space_gait_parameters_are_configurable() -> None:
         gait_lateral_amplitude=0.0,
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
+        gait_forward_lean=0.0,
         gait_arm_amplitude=0.0,
         max_episode_steps=2,
     )
@@ -605,3 +606,26 @@ def test_foot_space_gait_rejects_negative_step_dimensions() -> None:
         HumanoidStandEnv(gait_step_length=-0.01)
     with pytest.raises(ValueError, match="gait reference amplitudes"):
         HumanoidStandEnv(gait_step_height=-0.01)
+    with pytest.raises(ValueError, match="gait reference amplitudes"):
+        HumanoidStandEnv(gait_forward_lean=-0.01)
+
+
+def test_forward_lean_reverses_with_command_direction() -> None:
+    env = HumanoidStandEnv(
+        gait_step_length=0.0,
+        gait_step_height=0.0,
+        gait_lateral_amplitude=0.0,
+        gait_lateral_kp=0.0,
+        gait_lateral_kd=0.0,
+        gait_forward_lean=0.01,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
+    forward_offsets = env._gait_reference_offsets()
+    env.command[0] = -0.06
+    reverse_offsets = env._gait_reference_offsets()
+
+    np.testing.assert_allclose(forward_offsets[[1, 6]], np.full(2, 0.01))
+    np.testing.assert_allclose(forward_offsets[[3, 8]], np.full(2, -0.01))
+    np.testing.assert_allclose(reverse_offsets, -forward_offsets, atol=1e-12)
+    env.close()

@@ -106,15 +106,16 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         disturbance_force_scale: float = 0.0,
         disturbance_interval_steps: int = 0,
         disturbance_duration_steps: int = 1,
-        gait_period: float = 1.117,
-        gait_step_length: float = 0.0343,
-        gait_step_height: float = 0.02,
-        gait_lateral_amplitude: float = 0.0288,
-        gait_lateral_kp: float = 0.502,
-        gait_lateral_kd: float = 0.0055,
-        gait_lateral_correction_limit: float = 0.039,
+        gait_period: float = 0.949,
+        gait_step_length: float = 0.0623,
+        gait_step_height: float = 0.0216,
+        gait_lateral_amplitude: float = 0.0294,
+        gait_lateral_kp: float = 0.688,
+        gait_lateral_kd: float = 0.0196,
+        gait_lateral_correction_limit: float = 0.0684,
+        gait_forward_lean: float = 0.0071,
         gait_arm_amplitude: float = 0.0,
-        action_blend: float = 0.389,
+        action_blend: float = 0.2526,
         action_scale: float = 0.25,
         reward_scale: float = 1.0,
         max_episode_steps: int = 1_000,
@@ -141,12 +142,14 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_amplitudes = {
             "gait_step_length": gait_step_length,
             "gait_step_height": gait_step_height,
+            "gait_forward_lean": gait_forward_lean,
             "gait_arm_amplitude": gait_arm_amplitude,
         }
         if any(value < 0.0 for value in gait_amplitudes.values()):
             raise ValueError("gait reference amplitudes must be non-negative")
         self.gait_step_length = gait_step_length
         self.gait_step_height = gait_step_height
+        self.gait_forward_lean = gait_forward_lean
         self.gait_arm_amplitude = gait_arm_amplitude
         self.gait_lateral_amplitude = gait_lateral_amplitude
         self.gait_lateral_kp = gait_lateral_kp
@@ -564,6 +567,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         right_pitch = planar_leg_ik(foot_x=right_x, leg_extension=right_extension)
         offsets[[1, 2, 3]] = left_pitch - RESET_POSE[[1, 2, 3]]
         offsets[[6, 7, 8]] = right_pitch - RESET_POSE[[6, 7, 8]]
+        command_direction = np.sign(float(self.command[0]))
+        offsets[[1, 6]] += command_direction * self.gait_forward_lean
+        offsets[[3, 8]] -= command_direction * self.gait_forward_lean
         offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
         offsets[12] = self.gait_arm_amplitude * direction * phase_sine
         return offsets

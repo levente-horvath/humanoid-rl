@@ -79,11 +79,13 @@ Exit criteria:
 
 Current status: the observation includes torso-relative foot positions and
 contacts, while the reference uses foot-space swing targets, planar leg IK, and
-lateral weight transfer. Neutral resets no longer inject command-dependent lean
-or velocity. The zero-residual reference survives 1,000 steps, changes support
-10 times, and averages `0.0105 m/s`, passing the `0.01` and `0.02 m/s` stages.
-It fails at step 2,555 and current PPO trials have not improved the `0.03 m/s`
-frontier. PPO now uses scaled rewards, full-episode rollouts, a gait-cycle
+lateral weight transfer plus a small command-directed center-of-mass lean.
+Neutral resets do not inject command-dependent lean or velocity. The
+zero-residual reference survives 1,000 steps, changes support 7 times, and
+averages `0.0168 m/s`, passing the `0.01`, `0.02`, and `0.03 m/s` stages. It
+also survives 3,000 steps with 26 support changes, although its mean speed
+decays to `0.0093 m/s`. The active frontier is therefore `0.06 m/s`, not gait
+survival. PPO now uses scaled rewards, full-episode rollouts, a gait-cycle
 tracking state, explicit lateral-drift failure, and protected periodic
 checkpoints. Gate 4 still requires a learned checkpoint to beat the neutral
 reference without losing sustained support changes.

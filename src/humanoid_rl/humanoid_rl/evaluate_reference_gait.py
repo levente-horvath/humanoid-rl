@@ -15,14 +15,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=1_000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--command-x", type=float, default=0.06)
-    parser.add_argument("--gait-period", type=float, default=1.117)
-    parser.add_argument("--step-length", type=float, default=0.0343)
-    parser.add_argument("--step-height", type=float, default=0.02)
-    parser.add_argument("--lateral-amplitude", type=float, default=0.0288)
-    parser.add_argument("--lateral-kp", type=float, default=0.502)
-    parser.add_argument("--lateral-kd", type=float, default=0.0055)
-    parser.add_argument("--lateral-correction-limit", type=float, default=0.039)
-    parser.add_argument("--action-blend", type=float, default=0.389)
+    parser.add_argument("--gait-period", type=float, default=0.949)
+    parser.add_argument("--step-length", type=float, default=0.0623)
+    parser.add_argument("--step-height", type=float, default=0.0216)
+    parser.add_argument("--lateral-amplitude", type=float, default=0.0294)
+    parser.add_argument("--lateral-kp", type=float, default=0.688)
+    parser.add_argument("--lateral-kd", type=float, default=0.0196)
+    parser.add_argument("--lateral-correction-limit", type=float, default=0.0684)
+    parser.add_argument("--forward-lean", type=float, default=0.0071)
+    parser.add_argument("--action-blend", type=float, default=0.2526)
     parser.add_argument("--arm-amplitude", type=float, default=0.0)
     parser.add_argument("--summary-json", type=Path, default=None)
     return parser.parse_args()
@@ -56,6 +57,7 @@ def main() -> None:
         gait_lateral_kp=args.lateral_kp,
         gait_lateral_kd=args.lateral_kd,
         gait_lateral_correction_limit=args.lateral_correction_limit,
+        gait_forward_lean=args.forward_lean,
         gait_arm_amplitude=args.arm_amplitude,
         action_blend=args.action_blend,
         max_episode_steps=args.steps,
@@ -107,6 +109,7 @@ def main() -> None:
             "lateral_kp": args.lateral_kp,
             "lateral_kd": args.lateral_kd,
             "lateral_correction_limit": args.lateral_correction_limit,
+            "forward_lean": args.forward_lean,
             "arm_amplitude": args.arm_amplitude,
             "action_blend": args.action_blend,
         },
