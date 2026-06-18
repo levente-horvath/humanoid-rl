@@ -180,6 +180,12 @@ def summarize_episodes(
             successes, tracking_successes, locomotion_successes
         )
     ]
+    survivor_indices = [index for index, success in enumerate(successes) if success]
+
+    def survivor_mean(values: list[float] | list[int]) -> float:
+        if not survivor_indices:
+            return 0.0
+        return float(np.mean([values[index] for index in survivor_indices]))
 
     return {
         "model_path": str(model_path),
@@ -203,6 +209,12 @@ def summarize_episodes(
         "mean_forward_distance": float(np.mean(forward_distances)),
         "mean_lateral_displacement": float(np.mean(lateral_displacements)),
         "mean_forward_velocity": float(np.mean(mean_forward_velocities)),
+        "mean_surviving_forward_distance": survivor_mean(forward_distances),
+        "mean_surviving_forward_velocity": survivor_mean(mean_forward_velocities),
+        "mean_surviving_velocity_tracking_error": survivor_mean(
+            mean_velocity_tracking_errors
+        ),
+        "mean_surviving_support_alternations": survivor_mean(support_alternations),
         "mean_velocity_tracking_error": float(np.mean(mean_velocity_tracking_errors)),
         "mean_abs_velocity_error": float(np.mean(mean_abs_velocity_errors)),
         "mean_abs_yaw_rate_error": float(np.mean(mean_abs_yaw_rate_errors)),

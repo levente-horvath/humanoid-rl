@@ -81,13 +81,19 @@ Current status: the observation includes torso-relative foot positions and
 contacts, while the reference uses foot-space swing targets, planar leg IK, and
 lateral weight transfer plus a small command-directed center-of-mass lean.
 Neutral resets do not inject command-dependent lean or velocity. The
-zero-residual reference survives 1,000 steps, changes support 7 times, and
-averages `0.0168 m/s`, passing the `0.01`, `0.02`, and `0.03 m/s` stages. It
-also survives 3,000 steps with 26 support changes, although its mean speed
-decays to `0.0093 m/s`. The active frontier is therefore `0.06 m/s`, not gait
-survival. PPO now uses scaled rewards, full-episode rollouts, a gait-cycle
+zero-residual reference uses a 25-step startup hold, survives 1,000 clean steps,
+changes support 9 times, and averages `0.0167 m/s`, passing the `0.01`, `0.02`,
+and `0.03 m/s` stages. It also survives 3,000 clean steps with 22 support
+changes, although its mean speed decays to `0.0039 m/s`. Under ordinary reset
+randomization, zero residual survives 3/10 seeded episodes and the best observed
+PPO checkpoint reaches 4/10. Robust survival is therefore the active frontier
+before `0.06 m/s` tracking. PPO now uses scaled rewards, full-episode rollouts, a gait-cycle
 tracking state, explicit lateral-drift failure, and protected periodic
-checkpoints. Gate 4 still requires a learned checkpoint to beat the neutral
+checkpoints. A reset curriculum now closes the gap between the clean reference
+and ordinary noisy starts, where the untrained gait currently fails. Gate 4
+also caps progress credit at commanded speed to reject ballistic reward
+exploitation, and checkpoint velocity comparisons only include surviving
+episodes. Gate 4 still requires a learned checkpoint to beat the neutral
 reference without losing sustained support changes.
 
 Only after these gates pass should we reintroduce orchestration around longer

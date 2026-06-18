@@ -395,11 +395,17 @@ def test_forward_command_reward_prefers_tracking_over_standing_or_wrong_way_moti
     env.data.qvel[0] = -0.1
     env._filtered_forward_velocity = -0.1
     wrong_way = env._reward_terms(action)
+    env.data.qvel[0] = 0.5
+    env._filtered_forward_velocity = 0.5
+    overspeed = env._reward_terms(action)
 
     assert tracking.command_tracking > standing.command_tracking
     assert tracking.forward_progress == 3.0
     assert standing.forward_progress == 0.0
     assert wrong_way.forward_progress == -3.0
+    assert overspeed.forward_progress == tracking.forward_progress
+    assert overspeed.command_tracking < tracking.command_tracking
+    assert overspeed.total < tracking.total
     assert tracking.total > standing.total > wrong_way.total
     env.close()
 
@@ -480,6 +486,30 @@ def test_large_lateral_drift_terminates_and_is_penalized() -> None:
     env.close()
 
 
+def test_reset_randomization_can_be_updated_for_curriculum() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+
+    env.set_reset_randomization(
+        joint_position=0.01,
+        base_position=0.02,
+        base_tilt=0.03,
+        push_velocity=0.04,
+    )
+
+    assert env.reset_noise_scale == 0.01
+    assert env.base_xy_noise_scale == 0.02
+    assert env.base_tilt_noise_scale == 0.03
+    assert env.push_velocity_scale == 0.04
+    with pytest.raises(ValueError, match="reset randomization"):
+        env.set_reset_randomization(
+            joint_position=-0.01,
+            base_position=0.0,
+            base_tilt=0.0,
+            push_velocity=0.0,
+        )
+    env.close()
+
+
 def test_gait_clock_advances_at_configured_period() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,
@@ -515,6 +545,7 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
     env._gait_phase = 0.5 * np.pi
+    env._step_count = env.gait_startup_steps
 
     env.step(np.zeros(env.action_space.shape))
 
@@ -531,6 +562,7 @@ def test_low_speed_command_uses_full_stable_gait_reference() -> None:
     env = HumanoidStandEnv(max_episode_steps=2)
     env.reset(seed=0, options={"command": np.array([0.01, 0.0])})
     env._gait_phase = np.pi / 2.0
+    env._step_count = env.gait_startup_steps
 
     low_speed_offsets = env._gait_reference_offsets()
     env.command[0] = 0.06
@@ -589,6 +621,7 @@ def test_foot_space_gait_parameters_are_configurable() -> None:
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
     env._gait_phase = 0.5 * np.pi
+    env._step_count = env.gait_startup_steps
 
     offsets = env._gait_reference_offsets()
 
@@ -621,6 +654,7 @@ def test_forward_lean_reverses_with_command_direction() -> None:
         max_episode_steps=2,
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
+    env._step_count = env.gait_startup_steps
     forward_offsets = env._gait_reference_offsets()
     env.command[0] = -0.06
     reverse_offsets = env._gait_reference_offsets()
@@ -628,4 +662,31 @@ def test_forward_lean_reverses_with_command_direction() -> None:
     np.testing.assert_allclose(forward_offsets[[1, 6]], np.full(2, 0.01))
     np.testing.assert_allclose(forward_offsets[[3, 8]], np.full(2, -0.01))
     np.testing.assert_allclose(reverse_offsets, -forward_offsets, atol=1e-12)
+    env.close()
+
+
+def test_gait_reference_holds_then_ramps_in_smoothly() -> None:
+    env = HumanoidStandEnv(
+        gait_step_length=0.0,
+        gait_step_height=0.0,
+        gait_lateral_amplitude=0.0,
+        gait_lateral_kp=0.0,
+        gait_lateral_kd=0.0,
+        gait_forward_lean=0.01,
+        gait_startup_steps=20,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
+
+    initial = env._gait_reference_offsets()
+    env._step_count = 18
+    halfway = env._gait_reference_offsets()
+    env._step_count = 20
+    full = env._gait_reference_offsets()
+
+    np.testing.assert_allclose(initial, np.zeros(env.joint_count), atol=1e-12)
+    np.testing.assert_allclose(halfway, 0.5 * full)
+    assert np.linalg.norm(full) > 0.0
+    with pytest.raises(ValueError, match="gait_startup_steps"):
+        HumanoidStandEnv(gait_startup_steps=-1)
     env.close()

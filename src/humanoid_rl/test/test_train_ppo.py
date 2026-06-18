@@ -1,4 +1,6 @@
-from humanoid_rl.train_ppo import checkpoint_score
+import pytest
+
+from humanoid_rl.train_ppo import checkpoint_score, curriculum_progress
 
 
 def _summary(**overrides: float) -> dict[str, object]:
@@ -33,3 +35,32 @@ def test_checkpoint_score_uses_velocity_after_gates_match() -> None:
     )
 
     assert faster > slower
+
+
+def test_checkpoint_score_ignores_ballistic_velocity_from_falls() -> None:
+    controlled = checkpoint_score(
+        _summary(
+            mean_forward_velocity=0.2,
+            mean_surviving_forward_velocity=0.02,
+            mean_surviving_velocity_tracking_error=0.04,
+        )
+    )
+    ballistic = checkpoint_score(
+        _summary(
+            mean_forward_velocity=0.5,
+            mean_surviving_forward_velocity=0.01,
+            mean_surviving_velocity_tracking_error=0.05,
+        )
+    )
+
+    assert controlled > ballistic
+
+
+@pytest.mark.parametrize(
+    ("training_progress", "expected"),
+    [(0.0, 0.0), (0.25, 0.5), (0.5, 1.0), (0.75, 1.0)],
+)
+def test_reset_curriculum_reaches_target_early(
+    training_progress: float, expected: float
+) -> None:
+    assert curriculum_progress(training_progress, 0.5) == expected

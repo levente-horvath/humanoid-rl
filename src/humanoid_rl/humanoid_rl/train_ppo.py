@@ -9,6 +9,18 @@ from humanoid_rl.evaluate_reference_gait import count_support_alternations
 from humanoid_rl.env import HumanoidStandEnv
 
 
+DEFAULT_RESET_RANDOMIZATION = {
+    "joint_position": 0.02,
+    "base_position": 0.01,
+    "base_tilt": 0.08,
+    "push_velocity": 0.08,
+}
+
+
+def curriculum_progress(training_progress: float, ramp_fraction: float) -> float:
+    return float(np.clip(training_progress / ramp_fraction, 0.0, 1.0))
+
+
 def checkpoint_score(summary: dict[str, object]) -> float:
     """Rank checkpoints by the walking gates before velocity fine-tuning."""
     return float(
@@ -16,8 +28,20 @@ def checkpoint_score(summary: dict[str, object]) -> float:
         + 100_000.0 * float(summary["success_rate"])
         + 10_000.0 * float(summary["locomotion_success_rate"])
         + 1_000.0 * float(summary["tracking_success_rate"])
-        + 100.0 * float(summary["mean_forward_velocity"])
-        - 100.0 * float(summary["mean_velocity_tracking_error"])
+        + 100.0
+        * float(
+            summary.get(
+                "mean_surviving_forward_velocity",
+                summary["mean_forward_velocity"],
+            )
+        )
+        - 100.0
+        * float(
+            summary.get(
+                "mean_surviving_velocity_tracking_error",
+                summary["mean_velocity_tracking_error"],
+            )
+        )
         - 10.0 * float(summary["mean_lateral_displacement"])
     )
 
@@ -59,6 +83,17 @@ def parse_args() -> argparse.Namespace:
         "--clean-reset",
         action="store_true",
         help="Disable reset noise and push velocities for the first standing baseline.",
+    )
+    parser.add_argument(
+        "--reset-curriculum",
+        action="store_true",
+        help="Ramp reset randomization from zero to the environment defaults during training.",
+    )
+    parser.add_argument(
+        "--reset-curriculum-fraction",
+        type=float,
+        default=0.5,
+        help="Fraction of training used to reach full reset randomization.",
     )
     parser.add_argument(
         "--action-scale",
@@ -318,6 +353,10 @@ def main() -> None:
     args = parse_args()
     if args.reward_scale <= 0.0:
         raise SystemExit("--reward-scale must be positive")
+    if args.clean_reset and args.reset_curriculum:
+        raise SystemExit("--clean-reset and --reset-curriculum are mutually exclusive")
+    if not 0.0 < args.reset_curriculum_fraction <= 1.0:
+        raise SystemExit("--reset-curriculum-fraction must be in (0, 1]")
     if args.eval_interval < 0 or args.eval_patience < 0:
         raise SystemExit("--eval-interval and --eval-patience must be non-negative")
     if args.checkpoint_eval_episodes <= 0:
@@ -343,6 +382,19 @@ def main() -> None:
             progress = 1.0 - self.model._current_progress_remaining
             force_scale = self.start + progress * (self.target - self.start)
             self.training_env.env_method("set_disturbance_force_scale", force_scale)
+            return True
+
+    class LinearResetCurriculum(BaseCallback):
+        def _on_step(self) -> bool:
+            progress = 1.0 - self.model._current_progress_remaining
+            reset_progress = curriculum_progress(progress, args.reset_curriculum_fraction)
+            self.training_env.env_method(
+                "set_reset_randomization",
+                **{
+                    name: reset_progress * target
+                    for name, target in DEFAULT_RESET_RANDOMIZATION.items()
+                },
+            )
             return True
 
     class WalkingCheckpointCallback(BaseCallback):
@@ -388,7 +440,15 @@ def main() -> None:
                 self.best_model_out.parent.mkdir(parents=True, exist_ok=True)
                 self.model.save(str(self.best_model_out))
             else:
-                self.evaluations_without_improvement += 1
+                training_progress = 1.0 - self.model._current_progress_remaining
+                curriculum_complete = (
+                    not args.reset_curriculum
+                    or training_progress >= args.reset_curriculum_fraction
+                )
+                if curriculum_complete:
+                    self.evaluations_without_improvement += 1
+                else:
+                    self.evaluations_without_improvement = 0
             if args.eval_history_json is not None:
                 args.eval_history_json.parent.mkdir(parents=True, exist_ok=True)
                 args.eval_history_json.write_text(
@@ -423,7 +483,7 @@ def main() -> None:
             command_x=args.command_x,
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
-            clean_reset=args.clean_reset,
+            clean_reset=args.clean_reset or args.reset_curriculum,
             action_scale=args.action_scale,
             reward_scale=args.reward_scale,
             disturbance_force_scale=training_force_scale,
@@ -465,6 +525,8 @@ def main() -> None:
             policy_kwargs=policy_kwargs,
         )
     callbacks = []
+    if args.reset_curriculum:
+        callbacks.append(LinearResetCurriculum())
     if args.disturbance_curriculum_start is not None:
         callbacks.append(
             LinearDisturbanceCurriculum(
@@ -545,6 +607,8 @@ def main() -> None:
         "reward_terms": info["reward_terms"],
         "eval_episodes": args.eval_episodes,
         "clean_reset": args.clean_reset,
+        "reset_curriculum": args.reset_curriculum,
+        "reset_curriculum_fraction": args.reset_curriculum_fraction,
         "action_scale": args.action_scale,
         "reward_scale": args.reward_scale,
         "log_std_init": args.log_std_init,

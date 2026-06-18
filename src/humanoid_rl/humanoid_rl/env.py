@@ -114,6 +114,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_lateral_kd: float = 0.0196,
         gait_lateral_correction_limit: float = 0.0684,
         gait_forward_lean: float = 0.0071,
+        gait_startup_steps: int = 25,
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.2526,
         action_scale: float = 0.25,
@@ -150,6 +151,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.gait_step_length = gait_step_length
         self.gait_step_height = gait_step_height
         self.gait_forward_lean = gait_forward_lean
+        if gait_startup_steps < 0:
+            raise ValueError("gait_startup_steps must be non-negative")
+        self.gait_startup_steps = gait_startup_steps
         self.gait_arm_amplitude = gait_arm_amplitude
         self.gait_lateral_amplitude = gait_lateral_amplitude
         self.gait_lateral_kp = gait_lateral_kp
@@ -487,7 +491,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
                     * linear_x_velocity
                     / max(abs(float(self.command[0])), LOCOMOTION_COMMAND_THRESHOLD)
                 )
-                forward_progress = FORWARD_PROGRESS_WEIGHT * float(normalized_progress)
+                bounded_progress = np.clip(normalized_progress, -1.0, 1.0)
+                forward_progress = FORWARD_PROGRESS_WEIGHT * float(bounded_progress)
             desired_contacts = self._desired_foot_contacts()
             foot_heights = np.array(
                 [
@@ -568,10 +573,17 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         offsets[[1, 2, 3]] = left_pitch - RESET_POSE[[1, 2, 3]]
         offsets[[6, 7, 8]] = right_pitch - RESET_POSE[[6, 7, 8]]
         command_direction = np.sign(float(self.command[0]))
-        offsets[[1, 6]] += command_direction * self.gait_forward_lean
-        offsets[[3, 8]] -= command_direction * self.gait_forward_lean
+        forward_lean = command_direction * self.gait_forward_lean
+        offsets[[1, 6]] += forward_lean
+        offsets[[3, 8]] -= forward_lean
         offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
         offsets[12] = self.gait_arm_amplitude * direction * phase_sine
+        if self.gait_startup_steps > 0:
+            ramp_start = 0.8 * self.gait_startup_steps
+            ramp_width = self.gait_startup_steps - ramp_start
+            ramp_phase = np.clip((self._step_count - ramp_start) / ramp_width, 0.0, 1.0)
+            ramp = ramp_phase * ramp_phase * (3.0 - 2.0 * ramp_phase)
+            offsets *= ramp
         return offsets
 
     def _desired_foot_contacts(self) -> np.ndarray:
@@ -635,6 +647,22 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         if force_scale < 0.0:
             raise ValueError("disturbance force scale must be non-negative")
         self.disturbance_force_scale = force_scale
+
+    def set_reset_randomization(
+        self,
+        *,
+        joint_position: float,
+        base_position: float,
+        base_tilt: float,
+        push_velocity: float,
+    ) -> None:
+        scales = (joint_position, base_position, base_tilt, push_velocity)
+        if any(scale < 0.0 for scale in scales):
+            raise ValueError("reset randomization scales must be non-negative")
+        self.reset_noise_scale = joint_position
+        self.base_xy_noise_scale = base_position
+        self.base_tilt_noise_scale = base_tilt
+        self.push_velocity_scale = push_velocity
 
     def _remember_reset_command_options(self, options: dict[str, Any]) -> None:
         if "sample_command" in options:

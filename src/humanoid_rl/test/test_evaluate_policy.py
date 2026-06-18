@@ -63,6 +63,10 @@ def test_summarize_episodes_aggregates_metrics() -> None:
     assert summary["mean_forward_distance"] == pytest.approx(1.0)
     assert summary["mean_lateral_displacement"] == pytest.approx(0.12)
     assert summary["mean_forward_velocity"] == pytest.approx(0.115)
+    assert summary["mean_surviving_forward_distance"] == pytest.approx(1.8)
+    assert summary["mean_surviving_forward_velocity"] == pytest.approx(0.18)
+    assert summary["mean_surviving_velocity_tracking_error"] == pytest.approx(0.02)
+    assert summary["mean_surviving_support_alternations"] == 0.0
     assert summary["mean_velocity_tracking_error"] == pytest.approx(0.035)
     assert summary["mean_abs_velocity_error"] == pytest.approx(0.125)
     assert summary["mean_abs_yaw_rate_error"] == pytest.approx(0.135)
@@ -81,6 +85,31 @@ def test_summarize_episodes_rejects_empty_input() -> None:
             sample_command=False,
             max_steps=100,
         )
+
+
+def test_summarize_episodes_zeros_survivor_metrics_when_every_episode_falls() -> None:
+    episode = {
+        "steps_executed": 20,
+        "terminated": True,
+        "truncated": False,
+        "total_reward": 10.0,
+        "final_torso_height": 0.6,
+        "final_upright_cosine": 0.5,
+        "command": [0.1, 0.0],
+        "forward_distance": 1.0,
+        "mean_forward_velocity": 0.5,
+    }
+
+    summary = summarize_episodes(
+        [episode],
+        model_path=Path("/tmp/policy.zip"),
+        deterministic=True,
+        sample_command=False,
+        max_steps=100,
+    )
+
+    assert summary["mean_surviving_forward_distance"] == 0.0
+    assert summary["mean_surviving_forward_velocity"] == 0.0
 
 
 def test_tracking_success_requires_movement_for_small_forward_command() -> None:
