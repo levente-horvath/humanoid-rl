@@ -201,11 +201,15 @@ def test_policy_observation_builder_matches_env_observation_shape() -> None:
         base_quaternion=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
         base_linear_velocity=np.array([0.1, -0.2, 0.3], dtype=np.float64),
         base_angular_velocity=np.zeros(3, dtype=np.float64),
+        foot_positions=np.arange(6, dtype=np.float64),
+        foot_contacts=np.array([1.0, 0.0], dtype=np.float64),
         command=np.array([0.1, -0.2], dtype=np.float64),
         gait_clock=np.array([0.0, 1.0], dtype=np.float64),
     )
-    assert observation.shape == (42,)
+    assert observation.shape == (50,)
     np.testing.assert_allclose(observation[32:35], np.array([0.1, -0.2, 0.3]))
+    np.testing.assert_allclose(observation[38:44], np.arange(6, dtype=np.float64))
+    np.testing.assert_allclose(observation[44:46], np.array([1.0, 0.0]))
     np.testing.assert_allclose(observation[-2:], np.array([0.0, 1.0]))
 
 
@@ -394,6 +398,18 @@ def test_fall_thresholds_reject_deep_crouch_and_large_tilt() -> None:
     assert MIN_UPRIGHT_COSINE == 0.60
 
 
+def test_fallen_state_has_explicit_reward_cost() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+    env.reset(seed=0)
+    env.data.qpos[2] = MIN_TORSO_HEIGHT - 0.01
+    action = np.zeros(env.action_space.shape)
+
+    terms = env._reward_terms(action)
+
+    assert terms.fall_cost == 50.0
+    env.close()
+
+
 def test_gait_clock_advances_at_configured_period() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,
@@ -432,25 +448,22 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
 
     env.step(np.zeros(env.action_space.shape))
 
-    assert env.data.ctrl[1] == STAND_POSITIONS[1]
-    assert env.data.ctrl[6] == STAND_POSITIONS[6]
+    assert env.data.ctrl[1] == pytest.approx(STAND_POSITIONS[1])
+    assert env.data.ctrl[6] < STAND_POSITIONS[6]
     assert env.data.ctrl[7] > STAND_POSITIONS[7]
-    assert env.data.ctrl[8] > STAND_POSITIONS[8]
+    assert env.data.ctrl[8] < STAND_POSITIONS[8]
     assert env.data.ctrl[10] == STAND_POSITIONS[10]
     assert env.data.ctrl[12] == STAND_POSITIONS[12]
     env.close()
 
 
-def test_gait_reference_amplitudes_are_configurable() -> None:
+def test_foot_space_gait_parameters_are_configurable() -> None:
     env = HumanoidStandEnv(
-        gait_hip_amplitude=0.02,
-        gait_forward_lean=0.01,
-        gait_lateral_amplitude=0.015,
+        gait_step_length=0.1,
+        gait_step_height=0.05,
+        gait_lateral_amplitude=0.0,
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
-        gait_knee_amplitude=0.04,
-        gait_ankle_amplitude=0.01,
-        gait_push_amplitude=-0.02,
         gait_arm_amplitude=0.0,
         max_episode_steps=2,
     )
@@ -459,13 +472,17 @@ def test_gait_reference_amplitudes_are_configurable() -> None:
 
     offsets = env._gait_reference_offsets()
 
-    assert offsets[1] == pytest.approx(0.03)
-    assert offsets[6] == pytest.approx(-0.01)
-    assert offsets[0] == pytest.approx(-0.015)
-    assert offsets[5] == pytest.approx(-0.015)
-    assert offsets[7] == pytest.approx(0.04)
-    assert offsets[3] == pytest.approx(-0.02)
-    assert offsets[8] == pytest.approx(0.01)
+    np.testing.assert_allclose(offsets[[0, 1, 2, 3, 5]], np.zeros(5), atol=1e-12)
+    assert offsets[6] < 0.0
+    assert offsets[7] > 0.0
+    assert offsets[8] < 0.0
     assert offsets[10] == 0.0
     assert offsets[12] == 0.0
     env.close()
+
+
+def test_foot_space_gait_rejects_negative_step_dimensions() -> None:
+    with pytest.raises(ValueError, match="gait reference amplitudes"):
+        HumanoidStandEnv(gait_step_length=-0.01)
+    with pytest.raises(ValueError, match="gait reference amplitudes"):
+        HumanoidStandEnv(gait_step_height=-0.01)

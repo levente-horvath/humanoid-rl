@@ -20,6 +20,7 @@ until the environment and standing task are mature enough to justify it.
 
 - `src/humanoid_rl/humanoid_rl/models/humanoid.xml`: minimal MuJoCo humanoid
 - `src/humanoid_rl/humanoid_rl/env.py`: Gymnasium-compatible MuJoCo environment
+- `src/humanoid_rl/humanoid_rl/gait.py`: foot-space targets and planar leg IK
 - `src/humanoid_rl/humanoid_rl/policy_interface.py`: joint, observation, and action contract
 - `src/humanoid_rl/humanoid_rl/train.py`: smoke rollout and reward inspection
 - `src/humanoid_rl/humanoid_rl/train_ppo.py`: minimal PPO training entry point
@@ -126,14 +127,17 @@ Evaluate the phase reference without PPO residual actions:
 ## Current Intent
 
 Standing is now the regression baseline. The active experiment is one fixed
-`0.06 m/s` forward command with no yaw. The policy observation includes base
-linear velocity and a gait clock, and moving commands use a small alternating
-reference pose with PPO controlling the residual.
+`0.06 m/s` forward command with no yaw. Moving commands use explicit foot-space
+stance and swing trajectories, planar leg inverse kinematics, and lateral
+weight transfer, with PPO controlling the residual. The 50-value observation
+also exposes torso-relative foot positions and contact flags so the policy can
+observe whether a commanded step actually happened.
 
-The stabilized reference survives 1,000 steps with two support alternations,
-one late-horizon alternation, and low lateral drift. It is approximately
-stationary, so it is a stepping initializer rather than a forward walk. The
-best residual PPO policy remains upright and moves slightly forward, but keeps
-both feet planted and does not pass the controlled-command gate. A checkpoint
-must survive, track velocity, and sustain support changes; standing still,
-rocking, shuffling, or briefly moving before a fall does not count.
+The zero-residual reference survives 1,000 steps with three support
+alternations, including two in the second half, and moves about 2.5 cm forward.
+It produces genuine foot lift, but the stepping fades over longer rollouts, so
+it is an initializer rather than a solved walk. Fresh and standing-initialized
+PPO trials remain upright but converge toward near-stationary double support;
+they do not pass the controlled-command gate. A checkpoint must survive, track
+velocity, and sustain support changes; standing still, rocking, shuffling, or
+briefly moving before a fall does not count.

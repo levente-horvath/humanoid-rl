@@ -77,12 +77,12 @@ Exit criteria:
 - task success requires both survival and command tracking
 - the first walking target is fixed at `0.06 m/s` with no yaw command
 
-Current status: the observation, gait clock, residual reference, and evaluator
-support this experiment. The zero-residual reference now survives 1,000 steps
-with low lateral drift and changes support side in both halves of the rollout,
-but does not yet track forward velocity. The best trained checkpoint survives
-and moves slightly forward without support alternation, so it has not passed
-Gate 4.
+Current status: the observation includes torso-relative foot positions and
+contacts, while the reference uses foot-space swing targets, planar leg IK, and
+lateral weight transfer. The zero-residual reference survives 1,000 steps,
+changes support side three times, and moves about 2.5 cm forward, but its steps
+fade over longer rollouts. Current PPO trials remain upright but settle into
+near-stationary double support, so Gate 4 has not passed.
 
 Only after these gates pass should we reintroduce orchestration around longer
 runs or cross-simulator playback.

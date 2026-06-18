@@ -21,6 +21,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 from gymnasium import spaces
+from humanoid_rl.gait import foot_space_target, planar_leg_ik
 from humanoid_rl.policy_interface import (
     OBSERVATION_DIM,
     STAND_POSITIONS,
@@ -51,6 +52,7 @@ class RewardTerms:
     pose_regularization: float
     control_cost: float
     action_smoothness_cost: float
+    fall_cost: float
 
     def as_dict(self) -> dict[str, float]:
         return {
@@ -64,6 +66,7 @@ class RewardTerms:
             "pose_regularization": self.pose_regularization,
             "control_cost": self.control_cost,
             "action_smoothness_cost": self.action_smoothness_cost,
+            "fall_cost": self.fall_cost,
         }
 
     @property
@@ -79,6 +82,7 @@ class RewardTerms:
             + self.pose_regularization
             - self.control_cost
             - self.action_smoothness_cost
+            - self.fall_cost
         )
 
 
@@ -95,16 +99,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         disturbance_force_scale: float = 0.0,
         disturbance_interval_steps: int = 0,
         disturbance_duration_steps: int = 1,
-        gait_period: float = 1.75,
-        gait_forward_lean: float = 0.0,
-        gait_lateral_amplitude: float = -0.001,
-        gait_lateral_kp: float = 0.1,
+        gait_period: float = 1.4,
+        gait_step_length: float = 0.02,
+        gait_step_height: float = 0.01,
+        gait_lateral_amplitude: float = 0.03,
+        gait_lateral_kp: float = 0.25,
         gait_lateral_kd: float = 0.01,
         gait_lateral_correction_limit: float = 0.05,
-        gait_hip_amplitude: float = 0.0,
-        gait_knee_amplitude: float = 0.09,
-        gait_ankle_amplitude: float = 0.02,
-        gait_push_amplitude: float = -0.04,
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.25,
         action_scale: float = 0.25,
@@ -130,19 +131,15 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             raise ValueError("gait_period must be positive")
         self.gait_period = gait_period
         gait_amplitudes = {
-            "gait_hip_amplitude": gait_hip_amplitude,
-            "gait_knee_amplitude": gait_knee_amplitude,
-            "gait_ankle_amplitude": gait_ankle_amplitude,
+            "gait_step_length": gait_step_length,
+            "gait_step_height": gait_step_height,
             "gait_arm_amplitude": gait_arm_amplitude,
         }
         if any(value < 0.0 for value in gait_amplitudes.values()):
             raise ValueError("gait reference amplitudes must be non-negative")
-        self.gait_hip_amplitude = gait_hip_amplitude
-        self.gait_knee_amplitude = gait_knee_amplitude
-        self.gait_ankle_amplitude = gait_ankle_amplitude
-        self.gait_push_amplitude = gait_push_amplitude
+        self.gait_step_length = gait_step_length
+        self.gait_step_height = gait_step_height
         self.gait_arm_amplitude = gait_arm_amplitude
-        self.gait_forward_lean = gait_forward_lean
         self.gait_lateral_amplitude = gait_lateral_amplitude
         self.gait_lateral_kp = gait_lateral_kp
         self.gait_lateral_kd = gait_lateral_kd
@@ -400,12 +397,24 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             self._disturbance_steps_remaining -= 1
 
     def _get_observation(self) -> np.ndarray:
+        base_rotation = self.data.xmat[self.base_body_id].reshape(3, 3)
+        base_position = self.data.xpos[self.base_body_id]
+        foot_positions = np.concatenate(
+            [
+                base_rotation.T
+                @ (self.data.geom_xpos[self.left_foot_geom_id] - base_position),
+                base_rotation.T
+                @ (self.data.geom_xpos[self.right_foot_geom_id] - base_position),
+            ]
+        )
         return build_policy_observation(
             joint_positions=self.data.qpos[7:].copy(),
             joint_velocities=self.data.qvel[6:].copy(),
             base_quaternion=self.data.qpos[3:7].copy(),
             base_linear_velocity=self.data.qvel[:3].copy(),
             base_angular_velocity=self.data.qvel[3:6].copy(),
+            foot_positions=foot_positions,
+            foot_contacts=self._foot_contacts(),
             command=self.command,
             gait_clock=np.array(
                 [np.sin(self._gait_phase), np.cos(self._gait_phase)],
@@ -461,6 +470,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             np.exp(-2.5 * float(np.mean(np.square(pose_error))))
         )
         action_smoothness_cost = 0.08 * float(np.mean(np.square(action - self._previous_action)))
+        fall_cost = 50.0 if (
+            torso_height < MIN_TORSO_HEIGHT or upright_cosine < MIN_UPRIGHT_COSINE
+        ) else 0.0
 
         return RewardTerms(
             survive=1.0,
@@ -473,6 +485,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             pose_regularization=pose_regularization,
             control_cost=control_cost,
             action_smoothness_cost=action_smoothness_cost,
+            fall_cost=fall_cost,
         )
 
     def _gait_reference_offsets(self) -> np.ndarray:
@@ -481,8 +494,6 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             return offsets
 
         phase_sine = np.sin(self._gait_phase)
-        left_swing = max(0.0, -phase_sine)
-        right_swing = max(0.0, phase_sine)
         direction = np.sign(float(self.command[0]))
 
         lateral_correction = np.clip(
@@ -494,18 +505,21 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         lateral_offset = -self.gait_lateral_amplitude * phase_sine + lateral_correction
         offsets[0] = lateral_offset
         offsets[5] = lateral_offset
-        offsets[1] = direction * (
-            self.gait_forward_lean + self.gait_hip_amplitude * phase_sine
+        cycle_phase = self._gait_phase / (2.0 * np.pi)
+        left_x, left_extension = foot_space_target(
+            cycle_phase=cycle_phase,
+            step_length=direction * self.gait_step_length,
+            step_height=self.gait_step_height,
         )
-        offsets[6] = direction * (
-            self.gait_forward_lean - self.gait_hip_amplitude * phase_sine
+        right_x, right_extension = foot_space_target(
+            cycle_phase=cycle_phase + 0.5,
+            step_length=direction * self.gait_step_length,
+            step_height=self.gait_step_height,
         )
-        offsets[2] = self.gait_knee_amplitude * left_swing
-        offsets[7] = self.gait_knee_amplitude * right_swing
-        offsets[3] = self.gait_ankle_amplitude * left_swing
-        offsets[8] = self.gait_ankle_amplitude * right_swing
-        offsets[3] += self.gait_push_amplitude * right_swing
-        offsets[8] += self.gait_push_amplitude * left_swing
+        left_pitch = planar_leg_ik(foot_x=left_x, leg_extension=left_extension)
+        right_pitch = planar_leg_ik(foot_x=right_x, leg_extension=right_extension)
+        offsets[[1, 2, 3]] = left_pitch - RESET_POSE[[1, 2, 3]]
+        offsets[[6, 7, 8]] = right_pitch - RESET_POSE[[6, 7, 8]]
         offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
         offsets[12] = self.gait_arm_amplitude * direction * phase_sine
         return offsets

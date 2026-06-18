@@ -13,6 +13,7 @@ Gazebo layer is worth reintroducing.
 
 - `src/humanoid_rl/humanoid_rl/models/humanoid.xml`
 - `src/humanoid_rl/humanoid_rl/env.py`
+- `src/humanoid_rl/humanoid_rl/gait.py`
 - `src/humanoid_rl/humanoid_rl/policy_interface.py`
 - `src/humanoid_rl/humanoid_rl/train.py`
 - `src/humanoid_rl/humanoid_rl/train_ppo.py`

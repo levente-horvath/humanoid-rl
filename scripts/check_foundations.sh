@@ -17,6 +17,7 @@ python3 -m py_compile \
   src/humanoid_rl/humanoid_rl/env.py \
   src/humanoid_rl/humanoid_rl/evaluate_policy.py \
   src/humanoid_rl/humanoid_rl/evaluate_reference_gait.py \
+  src/humanoid_rl/humanoid_rl/gait.py \
   src/humanoid_rl/humanoid_rl/perturbation_sweep.py \
   src/humanoid_rl/humanoid_rl/play_policy.py \
   src/humanoid_rl/humanoid_rl/policy_interface.py \
@@ -24,7 +25,8 @@ python3 -m py_compile \
   src/humanoid_rl/humanoid_rl/train_ppo.py \
   src/humanoid_rl/test/test_env.py \
   src/humanoid_rl/test/test_evaluate_policy.py \
-  src/humanoid_rl/test/test_evaluate_reference_gait.py
+  src/humanoid_rl/test/test_evaluate_reference_gait.py \
+  src/humanoid_rl/test/test_gait.py
 
 echo "Checking package metadata..."
 if grep -R -n -E 'todo@example.com|<maintainer[^>]*>TODO</maintainer>|maintainer="TODO"|maintainer_email="todo@example.com"' src; then
