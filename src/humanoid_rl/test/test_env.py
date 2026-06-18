@@ -433,6 +433,27 @@ def test_fallen_state_has_explicit_reward_cost() -> None:
     env.close()
 
 
+def test_reward_scale_changes_return_without_hiding_reward_terms() -> None:
+    env = HumanoidStandEnv(reward_scale=0.1, max_episode_steps=2)
+    env.reset(seed=0)
+
+    _, reward, _, _, info = env.step(np.zeros(env.action_space.shape))
+
+    terms = info["reward_terms"]
+    expected_unscaled = (
+        sum(
+            value
+            for name, value in terms.items()
+            if name not in {"control_cost", "action_smoothness_cost", "fall_cost"}
+        )
+        - terms["control_cost"]
+        - terms["action_smoothness_cost"]
+        - terms["fall_cost"]
+    )
+    assert reward == pytest.approx(0.1 * expected_unscaled)
+    env.close()
+
+
 def test_gait_clock_advances_at_configured_period() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,

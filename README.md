@@ -131,6 +131,7 @@ Train the current low-authority walking residual:
   --command-x 0.06 \
   --clean-reset \
   --action-scale 0.03 \
+  --reward-scale 0.1 \
   --total-timesteps 100000 \
   --learning-rate 3e-5 \
   --gamma 0.995 \
@@ -138,9 +139,19 @@ Train the current low-authority walking residual:
   --log-std-init -2.5 \
   --rollout-steps 1000 \
   --eval-episodes 5 \
-  --model-out artifacts/ppo_humanoid_walk_sustained_residual003_100k \
-  --eval-summary-json artifacts/ppo_humanoid_walk_sustained_residual003_100k_eval.json
+  --eval-interval 10000 \
+  --eval-patience 3 \
+  --checkpoint-eval-episodes 3 \
+  --model-out artifacts/ppo_humanoid_walk_latest \
+  --best-model-out artifacts/ppo_humanoid_walk_best \
+  --eval-history-json artifacts/ppo_humanoid_walk_history.json \
+  --eval-summary-json artifacts/ppo_humanoid_walk_latest_eval.json
 ```
+
+Periodic evaluation scores survival and sustained stepping before velocity. It
+evaluates timestep zero, writes improvements to `ppo_humanoid_walk_best.zip`,
+and stops after the configured number of regressions. `ppo_humanoid_walk_latest.zip`
+is retained for diagnosis but must not replace the best checkpoint.
 
 ## Current Intent
 

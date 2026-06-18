@@ -9,6 +9,19 @@ from humanoid_rl.evaluate_reference_gait import count_support_alternations
 from humanoid_rl.env import HumanoidStandEnv
 
 
+def checkpoint_score(summary: dict[str, object]) -> float:
+    """Rank checkpoints by the walking gates before velocity fine-tuning."""
+    return float(
+        1_000_000.0 * float(summary["task_success_rate"])
+        + 100_000.0 * float(summary["success_rate"])
+        + 10_000.0 * float(summary["locomotion_success_rate"])
+        + 1_000.0 * float(summary["tracking_success_rate"])
+        + 100.0 * float(summary["mean_forward_velocity"])
+        - 100.0 * float(summary["mean_abs_velocity_error"])
+        - 10.0 * float(summary["mean_lateral_displacement"])
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Train a minimal PPO policy against the MuJoCo humanoid env."
@@ -52,6 +65,12 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=0.25,
         help="Scale applied to policy actions before converting them to joint targets.",
+    )
+    parser.add_argument(
+        "--reward-scale",
+        type=float,
+        default=0.1,
+        help="Scale rewards returned to PPO while retaining unscaled reward terms in info.",
     )
     parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
     parser.add_argument(
@@ -112,6 +131,36 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional JSON path for the aggregated post-train evaluation summary.",
     )
+    parser.add_argument(
+        "--eval-interval",
+        type=int,
+        default=0,
+        help="Evaluate and preserve the best checkpoint every N training steps; 0 disables it.",
+    )
+    parser.add_argument(
+        "--eval-patience",
+        type=int,
+        default=3,
+        help="Stop after this many periodic evaluations without a score improvement; 0 disables stopping.",
+    )
+    parser.add_argument(
+        "--checkpoint-eval-episodes",
+        type=int,
+        default=3,
+        help="Seeded episodes used for each periodic checkpoint evaluation.",
+    )
+    parser.add_argument(
+        "--best-model-out",
+        type=Path,
+        default=None,
+        help="Path prefix for the best periodic checkpoint; defaults to MODEL_OUT_best.",
+    )
+    parser.add_argument(
+        "--eval-history-json",
+        type=Path,
+        default=None,
+        help="Optional path for periodic checkpoint scores and metrics.",
+    )
     return parser.parse_args()
 
 
@@ -122,12 +171,14 @@ def _make_env(
     sample_command: bool,
     clean_reset: bool,
     action_scale: float,
+    reward_scale: float,
     disturbance_force_scale: float,
     disturbance_interval_steps: int,
     disturbance_duration_steps: int,
 ) -> HumanoidStandEnv:
     env_kwargs = {
         "action_scale": action_scale,
+        "reward_scale": reward_scale,
         "disturbance_force_scale": disturbance_force_scale,
         "disturbance_interval_steps": disturbance_interval_steps,
         "disturbance_duration_steps": disturbance_duration_steps,
@@ -157,6 +208,7 @@ def _evaluate_model(
     sample_command: bool,
     clean_reset: bool,
     action_scale: float,
+    reward_scale: float,
     max_steps: int,
     episodes: int,
     seed: int,
@@ -170,6 +222,7 @@ def _evaluate_model(
         env_kwargs = {
             "max_episode_steps": max_steps,
             "action_scale": action_scale,
+            "reward_scale": reward_scale,
             "disturbance_force_scale": disturbance_force_scale,
             "disturbance_interval_steps": disturbance_interval_steps,
             "disturbance_duration_steps": disturbance_duration_steps,
@@ -257,6 +310,12 @@ def main() -> None:
         ) from exc
 
     args = parse_args()
+    if args.reward_scale <= 0.0:
+        raise SystemExit("--reward-scale must be positive")
+    if args.eval_interval < 0 or args.eval_patience < 0:
+        raise SystemExit("--eval-interval and --eval-patience must be non-negative")
+    if args.checkpoint_eval_episodes <= 0:
+        raise SystemExit("--checkpoint-eval-episodes must be positive")
     if args.disturbance_curriculum_start is not None:
         if args.disturbance_curriculum_start < 0.0:
             raise SystemExit("--disturbance-curriculum-start must be non-negative")
@@ -278,6 +337,73 @@ def main() -> None:
             self.training_env.env_method("set_disturbance_force_scale", force_scale)
             return True
 
+    class WalkingCheckpointCallback(BaseCallback):
+        def __init__(self) -> None:
+            super().__init__()
+            self.best_score = -np.inf
+            self.evaluations_without_improvement = 0
+            self.history: list[dict[str, object]] = []
+            self.next_evaluation_step = 0
+            self.stopped_early = False
+            self.best_model_out = args.best_model_out or args.model_out.with_name(
+                f"{args.model_out.name}_best"
+            )
+
+        def _evaluate_and_maybe_save(self) -> bool:
+            summary = _evaluate_model(
+                self.model,
+                command_x=args.command_x,
+                command_yaw=args.command_yaw,
+                sample_command=args.sample_command,
+                clean_reset=args.clean_reset,
+                action_scale=args.action_scale,
+                reward_scale=args.reward_scale,
+                max_steps=1_000,
+                episodes=args.checkpoint_eval_episodes,
+                seed=args.seed,
+                model_path=self.best_model_out,
+                disturbance_force_scale=args.disturbance_force_scale,
+                disturbance_interval_steps=args.disturbance_interval_steps,
+                disturbance_duration_steps=args.disturbance_duration_steps,
+            )
+            score = checkpoint_score(summary)
+            record = {
+                "timesteps": int(self.model.num_timesteps),
+                "score": score,
+                "improved": bool(score > self.best_score),
+                "summary": summary,
+            }
+            self.history.append(record)
+            if score > self.best_score:
+                self.best_score = score
+                self.evaluations_without_improvement = 0
+                self.best_model_out.parent.mkdir(parents=True, exist_ok=True)
+                self.model.save(str(self.best_model_out))
+            else:
+                self.evaluations_without_improvement += 1
+            if args.eval_history_json is not None:
+                args.eval_history_json.parent.mkdir(parents=True, exist_ok=True)
+                args.eval_history_json.write_text(
+                    json.dumps(self.history, indent=2, sort_keys=True)
+                )
+            if (
+                args.eval_patience > 0
+                and self.evaluations_without_improvement >= args.eval_patience
+            ):
+                self.stopped_early = True
+                return False
+            return True
+
+        def _on_training_start(self) -> None:
+            self._evaluate_and_maybe_save()
+            self.next_evaluation_step = self.model.num_timesteps + args.eval_interval
+
+        def _on_step(self) -> bool:
+            if self.model.num_timesteps < self.next_evaluation_step:
+                return True
+            self.next_evaluation_step += args.eval_interval
+            return self._evaluate_and_maybe_save()
+
     training_force_scale = (
         args.disturbance_curriculum_start
         if args.disturbance_curriculum_start is not None
@@ -291,6 +417,7 @@ def main() -> None:
             sample_command=args.sample_command,
             clean_reset=args.clean_reset,
             action_scale=args.action_scale,
+            reward_scale=args.reward_scale,
             disturbance_force_scale=training_force_scale,
             disturbance_interval_steps=args.disturbance_interval_steps,
             disturbance_duration_steps=args.disturbance_duration_steps,
@@ -329,18 +456,25 @@ def main() -> None:
             gae_lambda=args.gae_lambda,
             policy_kwargs=policy_kwargs,
         )
-    model.learn(
-        total_timesteps=args.total_timesteps,
-        progress_bar=False,
-        reset_num_timesteps=args.resume_from is None,
-        callback=(
+    callbacks = []
+    if args.disturbance_curriculum_start is not None:
+        callbacks.append(
             LinearDisturbanceCurriculum(
                 args.disturbance_curriculum_start,
                 args.disturbance_force_scale,
             )
-            if args.disturbance_curriculum_start is not None
-            else None
-        ),
+        )
+    checkpoint_callback = None
+    if args.eval_interval > 0:
+        checkpoint_callback = WalkingCheckpointCallback()
+        callbacks.append(checkpoint_callback)
+
+    training_start_timesteps = int(model.num_timesteps)
+    model.learn(
+        total_timesteps=args.total_timesteps,
+        progress_bar=False,
+        reset_num_timesteps=args.resume_from is None,
+        callback=callbacks or None,
     )
     model.save(str(args.model_out))
     train_env.close()
@@ -351,6 +485,7 @@ def main() -> None:
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
         action_scale=args.action_scale,
+        reward_scale=args.reward_scale,
         disturbance_force_scale=args.disturbance_force_scale,
         disturbance_interval_steps=args.disturbance_interval_steps,
         disturbance_duration_steps=args.disturbance_duration_steps,
@@ -374,6 +509,7 @@ def main() -> None:
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
         action_scale=args.action_scale,
+        reward_scale=args.reward_scale,
         max_steps=1_000,
         episodes=args.eval_episodes,
         seed=args.seed,
@@ -389,6 +525,9 @@ def main() -> None:
     summary = {
         "model_path": str(args.model_out),
         "total_timesteps": args.total_timesteps,
+        "requested_training_timesteps": args.total_timesteps,
+        "completed_training_timesteps": int(model.num_timesteps) - training_start_timesteps,
+        "model_timesteps": int(model.num_timesteps),
         "steps_executed": steps_executed,
         "terminated": info["terminated"],
         "truncated": info["truncated"],
@@ -399,11 +538,29 @@ def main() -> None:
         "eval_episodes": args.eval_episodes,
         "clean_reset": args.clean_reset,
         "action_scale": args.action_scale,
+        "reward_scale": args.reward_scale,
         "log_std_init": args.log_std_init,
         "learning_rate": args.learning_rate,
         "gamma": args.gamma,
         "gae_lambda": args.gae_lambda,
         "resume_from": str(args.resume_from) if args.resume_from is not None else None,
+        "periodic_evaluation": {
+            "interval": args.eval_interval,
+            "patience": args.eval_patience,
+            "best_model_path": (
+                str(checkpoint_callback.best_model_out.with_suffix(".zip"))
+                if checkpoint_callback is not None
+                else None
+            ),
+            "best_score": (
+                checkpoint_callback.best_score if checkpoint_callback is not None else None
+            ),
+            "stopped_early": (
+                checkpoint_callback.stopped_early
+                if checkpoint_callback is not None
+                else False
+            ),
+        },
         "disturbance": {
             "force_scale": args.disturbance_force_scale,
             "curriculum_start": args.disturbance_curriculum_start,

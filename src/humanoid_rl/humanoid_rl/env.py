@@ -111,6 +111,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.365,
         action_scale: float = 0.25,
+        reward_scale: float = 1.0,
         max_episode_steps: int = 1_000,
         render_mode: str | None = None,
     ) -> None:
@@ -150,6 +151,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.gait_lateral_correction_limit = gait_lateral_correction_limit
         self.action_blend = action_blend
         self.action_scale = action_scale
+        if reward_scale <= 0.0:
+            raise ValueError("reward_scale must be positive")
+        self.reward_scale = reward_scale
         self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
@@ -284,7 +288,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             truncated=truncated,
             reward_terms=reward_terms,
         )
-        return observation, reward_terms.total, terminated, truncated, info
+        return observation, self.reward_scale * reward_terms.total, terminated, truncated, info
 
     def render(self) -> None:
         if self.render_mode != "human":

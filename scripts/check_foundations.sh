@@ -26,7 +26,8 @@ python3 -m py_compile \
   src/humanoid_rl/test/test_env.py \
   src/humanoid_rl/test/test_evaluate_policy.py \
   src/humanoid_rl/test/test_evaluate_reference_gait.py \
-  src/humanoid_rl/test/test_gait.py
+  src/humanoid_rl/test/test_gait.py \
+  src/humanoid_rl/test/test_train_ppo.py
 
 echo "Checking package metadata..."
 if grep -R -n -E 'todo@example.com|<maintainer[^>]*>TODO</maintainer>|maintainer="TODO"|maintainer_email="todo@example.com"' src; then

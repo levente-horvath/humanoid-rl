@@ -84,8 +84,10 @@ lateral weight transfer. The zero-residual reference survives 3,000 steps with
 still plateaus. A 100k PPO residual with 3% action authority roughly doubles the
 1,000-step distance to 11.4 cm while preserving late-horizon support changes,
 but reaches only `0.011 m/s`; a further 100k continuation regresses. Gate 4 has
-not passed, and future training increments must be retained only after seeded
-evaluation.
+not passed. PPO training now scales returned rewards, evaluates the starting
+policy and every configured interval, preserves the highest gated checkpoint,
+and stops after repeated regressions. Gate 4 still requires a best checkpoint
+that reaches the command without losing sustained support changes.
 
 Only after these gates pass should we reintroduce orchestration around longer
 runs or cross-simulator playback.
