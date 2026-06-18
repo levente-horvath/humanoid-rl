@@ -17,7 +17,7 @@ def checkpoint_score(summary: dict[str, object]) -> float:
         + 10_000.0 * float(summary["locomotion_success_rate"])
         + 1_000.0 * float(summary["tracking_success_rate"])
         + 100.0 * float(summary["mean_forward_velocity"])
-        - 100.0 * float(summary["mean_abs_velocity_error"])
+        - 100.0 * float(summary["mean_velocity_tracking_error"])
         - 10.0 * float(summary["mean_lateral_displacement"])
     )
 
@@ -104,6 +104,12 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=64,
         help="Hidden layer width for the PPO MLP policy.",
+    )
+    parser.add_argument(
+        "--ppo-rollout-steps",
+        type=int,
+        default=256,
+        help="Environment steps collected before each PPO update.",
     )
     parser.add_argument(
         "--log-std-init",
@@ -316,6 +322,8 @@ def main() -> None:
         raise SystemExit("--eval-interval and --eval-patience must be non-negative")
     if args.checkpoint_eval_episodes <= 0:
         raise SystemExit("--checkpoint-eval-episodes must be positive")
+    if args.ppo_rollout_steps < 64:
+        raise SystemExit("--ppo-rollout-steps must be at least 64")
     if args.disturbance_curriculum_start is not None:
         if args.disturbance_curriculum_start < 0.0:
             raise SystemExit("--disturbance-curriculum-start must be non-negative")
@@ -449,7 +457,7 @@ def main() -> None:
             env=train_env,
             verbose=1,
             seed=args.seed,
-            n_steps=256,
+            n_steps=args.ppo_rollout_steps,
             batch_size=64,
             learning_rate=args.learning_rate,
             gamma=args.gamma,
@@ -543,6 +551,7 @@ def main() -> None:
         "learning_rate": args.learning_rate,
         "gamma": args.gamma,
         "gae_lambda": args.gae_lambda,
+        "ppo_rollout_steps": args.ppo_rollout_steps,
         "resume_from": str(args.resume_from) if args.resume_from is not None else None,
         "periodic_evaluation": {
             "interval": args.eval_interval,

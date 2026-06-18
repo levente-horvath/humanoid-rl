@@ -124,17 +124,18 @@ Evaluate the phase reference without PPO residual actions:
   --summary-json artifacts/reference_gait_eval.json
 ```
 
-Train the current low-authority walking residual:
+Run the guarded `0.03 m/s` curriculum frontier:
 
 ```bash
 ./scripts/run_phase3_ppo.sh \
-  --command-x 0.06 \
+  --command-x 0.03 \
   --clean-reset \
-  --action-scale 0.03 \
-  --reward-scale 0.1 \
+  --action-scale 0.05 \
+  --reward-scale 0.01 \
   --total-timesteps 100000 \
-  --learning-rate 3e-5 \
-  --gamma 0.995 \
+  --ppo-rollout-steps 1024 \
+  --learning-rate 1e-4 \
+  --gamma 0.999 \
   --gae-lambda 0.97 \
   --log-std-init -2.5 \
   --rollout-steps 1000 \
@@ -155,23 +156,21 @@ is retained for diagnosis but must not replace the best checkpoint.
 
 ## Current Intent
 
-Standing is now the regression baseline. The active experiment is one fixed
-`0.06 m/s` forward command with no yaw. Moving commands use explicit foot-space
-stance and swing trajectories, planar leg inverse kinematics, and lateral
-weight transfer, with PPO controlling the residual. The 52-value observation
+Standing is now the regression baseline. The walking curriculum validates
+`0.01`, `0.02`, then `0.03 m/s` commands with no yaw. Moving commands use
+explicit foot-space stance and swing trajectories, planar leg inverse
+kinematics, and lateral weight transfer, with PPO controlling the residual. The
+53-value observation
 also exposes episode-relative planar position, torso-relative foot positions,
 and contact flags so the policy can observe drift and whether a commanded step
 actually happened.
 
-The zero-residual reference survives 3,000 steps with 36 support alternations
-and 734 single-support frames. Over the first 1,000 steps it changes support 11
-times, moves about 5 cm forward, and stays within 3 cm laterally. Translation
-still plateaus over longer rollouts, so it is an initializer rather than a
-solved walk. PPO must improve velocity without suppressing those late-horizon
-support changes. The current 100k low-authority residual survives, retains eight
-support alternations, and moves about 11.4 cm in 1,000 steps with 1.1 cm lateral
-drift. Its mean speed is still only `0.011 m/s` against the `0.06 m/s` command,
-and a further 100k continuation regressed, so longer training must be accepted
-in evaluated stages. A checkpoint must survive, track velocity, and sustain
-support changes; standing still, rocking, shuffling, or briefly moving before a
-fall does not count.
+Resets are neutral: commands no longer inject initial torso lean or forward
+velocity. The zero-residual reference survives 1,000 steps with 10 support
+alternations and 253 single-support frames, moves 10.6 cm forward, and drifts
+less than 5 mm laterally. Its mean speed of `0.0105 m/s` passes the `0.01` and
+`0.02 m/s` curriculum gates but not `0.03 m/s`; it falls at step 2,555 in a
+long rollout, so it is not a solved walk. Current PPO trials have not beaten
+this neutral reference at `0.03 m/s`. A checkpoint must survive, track episode
+mean velocity, and sustain support changes; standing still, rocking, shuffling,
+or briefly moving before a fall does not count.

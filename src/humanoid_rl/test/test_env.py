@@ -6,6 +6,7 @@ import pytest
 from humanoid_rl.env import (
     DEFAULT_COMMAND,
     DEFAULT_COMMAND_BOUNDS,
+    MAX_LATERAL_DISPLACEMENT,
     MIN_TORSO_HEIGHT,
     MIN_UPRIGHT_COSINE,
     NOMINAL_TORSO_HEIGHT,
@@ -200,6 +201,7 @@ def test_policy_observation_builder_matches_env_observation_shape() -> None:
         joint_velocities=np.zeros_like(STAND_POSITIONS),
         base_quaternion=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
         base_linear_velocity=np.array([0.1, -0.2, 0.3], dtype=np.float64),
+        filtered_forward_velocity=0.08,
         base_angular_velocity=np.zeros(3, dtype=np.float64),
         base_position_offset=np.array([0.4, -0.5], dtype=np.float64),
         foot_positions=np.arange(6, dtype=np.float64),
@@ -207,11 +209,12 @@ def test_policy_observation_builder_matches_env_observation_shape() -> None:
         command=np.array([0.1, -0.2], dtype=np.float64),
         gait_clock=np.array([0.0, 1.0], dtype=np.float64),
     )
-    assert observation.shape == (52,)
+    assert observation.shape == (53,)
     np.testing.assert_allclose(observation[32:35], np.array([0.1, -0.2, 0.3]))
-    np.testing.assert_allclose(observation[38:40], np.array([0.4, -0.5]))
-    np.testing.assert_allclose(observation[40:46], np.arange(6, dtype=np.float64))
-    np.testing.assert_allclose(observation[46:48], np.array([1.0, 0.0]))
+    assert observation[35] == 0.08
+    np.testing.assert_allclose(observation[39:41], np.array([0.4, -0.5]))
+    np.testing.assert_allclose(observation[41:47], np.arange(6, dtype=np.float64))
+    np.testing.assert_allclose(observation[47:49], np.array([1.0, 0.0]))
     np.testing.assert_allclose(observation[-2:], np.array([0.0, 1.0]))
 
 
@@ -384,16 +387,19 @@ def test_forward_command_reward_prefers_tracking_over_standing_or_wrong_way_moti
     env.reset(seed=0, options={"command": np.array([0.1, 0.0])})
 
     env.data.qvel[0] = 0.0
+    env._filtered_forward_velocity = 0.0
     standing = env._reward_terms(action)
     env.data.qvel[0] = 0.1
+    env._filtered_forward_velocity = 0.1
     tracking = env._reward_terms(action)
     env.data.qvel[0] = -0.1
+    env._filtered_forward_velocity = -0.1
     wrong_way = env._reward_terms(action)
 
     assert tracking.command_tracking > standing.command_tracking
-    assert tracking.forward_progress == 1.0
+    assert tracking.forward_progress == 3.0
     assert standing.forward_progress == 0.0
-    assert wrong_way.forward_progress == -1.0
+    assert wrong_way.forward_progress == -3.0
     assert tracking.total > standing.total > wrong_way.total
     env.close()
 
@@ -444,13 +450,33 @@ def test_reward_scale_changes_return_without_hiding_reward_terms() -> None:
         sum(
             value
             for name, value in terms.items()
-            if name not in {"control_cost", "action_smoothness_cost", "fall_cost"}
+            if name
+            not in {
+                "control_cost",
+                "action_smoothness_cost",
+                "lateral_drift_cost",
+                "fall_cost",
+            }
         )
         - terms["control_cost"]
         - terms["action_smoothness_cost"]
+        - terms["lateral_drift_cost"]
         - terms["fall_cost"]
     )
     assert reward == pytest.approx(0.1 * expected_unscaled)
+    env.close()
+
+
+def test_large_lateral_drift_terminates_and_is_penalized() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+    env.reset(seed=0)
+    env.data.qpos[1] = env._episode_start_xy[1] + MAX_LATERAL_DISPLACEMENT + 0.01
+
+    _, _, terminated, _, info = env.step(np.zeros(env.action_space.shape))
+
+    assert terminated is True
+    assert info["reward_terms"]["lateral_drift_cost"] > 0.0
+    assert info["reward_terms"]["fall_cost"] == 50.0
     env.close()
 
 
@@ -498,6 +524,55 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
     assert env.data.ctrl[8] < STAND_POSITIONS[8]
     assert env.data.ctrl[10] == STAND_POSITIONS[10]
     assert env.data.ctrl[12] == STAND_POSITIONS[12]
+    env.close()
+
+
+def test_low_speed_command_uses_full_stable_gait_reference() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+    env.reset(seed=0, options={"command": np.array([0.01, 0.0])})
+    env._gait_phase = np.pi / 2.0
+
+    low_speed_offsets = env._gait_reference_offsets()
+    env.command[0] = 0.06
+    full_speed_offsets = env._gait_reference_offsets()
+
+    np.testing.assert_allclose(low_speed_offsets, full_speed_offsets)
+    env.close()
+
+
+def test_clean_reset_does_not_inject_command_motion() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+    )
+
+    env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
+
+    np.testing.assert_allclose(env.data.qpos[3:7], np.array([1.0, 0.0, 0.0, 0.0]))
+    np.testing.assert_allclose(env.data.qvel[:6], np.zeros(6))
+    env.close()
+
+
+def test_zero_residual_gait_moves_forward_from_neutral_reset() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=1_000,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+
+    terminated = False
+    truncated = False
+    while not terminated and not truncated:
+        _, _, terminated, truncated, info = env.step(np.zeros(env.action_space.shape))
+
+    assert terminated is False
+    assert info["forward_distance"] > 0.05
+    assert info["lateral_displacement"] < 0.05
     env.close()
 
 

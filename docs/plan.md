@@ -75,19 +75,18 @@ Exit criteria:
 - command tracking is measured, not inferred from reward alone
 - standing performance does not regress silently
 - task success requires both survival and command tracking
-- the first walking target is fixed at `0.06 m/s` with no yaw command
+- walking commands advance through `0.01`, `0.02`, `0.03`, then `0.06 m/s`
 
 Current status: the observation includes torso-relative foot positions and
 contacts, while the reference uses foot-space swing targets, planar leg IK, and
-lateral weight transfer. The zero-residual reference survives 3,000 steps with
-36 support alternations and 734 single-support frames. Its forward translation
-still plateaus. A 100k PPO residual with 3% action authority roughly doubles the
-1,000-step distance to 11.4 cm while preserving late-horizon support changes,
-but reaches only `0.011 m/s`; a further 100k continuation regresses. Gate 4 has
-not passed. PPO training now scales returned rewards, evaluates the starting
-policy and every configured interval, preserves the highest gated checkpoint,
-and stops after repeated regressions. Gate 4 still requires a best checkpoint
-that reaches the command without losing sustained support changes.
+lateral weight transfer. Neutral resets no longer inject command-dependent lean
+or velocity. The zero-residual reference survives 1,000 steps, changes support
+10 times, and averages `0.0105 m/s`, passing the `0.01` and `0.02 m/s` stages.
+It fails at step 2,555 and current PPO trials have not improved the `0.03 m/s`
+frontier. PPO now uses scaled rewards, full-episode rollouts, a gait-cycle
+tracking state, explicit lateral-drift failure, and protected periodic
+checkpoints. Gate 4 still requires a learned checkpoint to beat the neutral
+reference without losing sustained support changes.
 
 Only after these gates pass should we reintroduce orchestration around longer
 runs or cross-simulator playback.

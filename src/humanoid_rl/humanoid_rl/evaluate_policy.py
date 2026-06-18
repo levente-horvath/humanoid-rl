@@ -6,6 +6,7 @@ import warnings
 import numpy as np
 
 from humanoid_rl.evaluate_reference_gait import count_support_alternations
+from humanoid_rl.env import LOCOMOTION_COMMAND_THRESHOLD
 
 
 def parse_args() -> argparse.Namespace:
@@ -133,6 +134,13 @@ def summarize_episodes(
     forward_distances = [float(episode.get("forward_distance", 0.0)) for episode in episodes]
     lateral_displacements = [float(episode.get("lateral_displacement", 0.0)) for episode in episodes]
     mean_forward_velocities = [float(episode.get("mean_forward_velocity", 0.0)) for episode in episodes]
+    mean_velocity_tracking_errors = [
+        abs(
+            float(episode.get("mean_forward_velocity", 0.0))
+            - float(episode.get("command", [0.0, 0.0])[0])
+        )
+        for episode in episodes
+    ]
     mean_abs_velocity_errors = [
         float(episode.get("mean_abs_velocity_error", 0.0)) for episode in episodes
     ]
@@ -151,16 +159,16 @@ def summarize_episodes(
     ]
     tracking_successes = []
     locomotion_successes = []
-    for episode in episodes:
+    for episode, velocity_tracking_error in zip(episodes, mean_velocity_tracking_errors):
         command = episode.get("command", [0.0, 0.0])
-        velocity_tolerance = max(0.02, 0.5 * abs(float(command[0])))
+        velocity_tolerance = max(0.005, 0.5 * abs(float(command[0])))
         yaw_rate_tolerance = max(0.1, 0.5 * abs(float(command[1])))
         tracking_successes.append(
-            bool(episode.get("mean_abs_velocity_error", 0.0) <= velocity_tolerance)
+            bool(velocity_tracking_error <= velocity_tolerance)
             and bool(episode.get("mean_abs_yaw_rate_error", 0.0) <= yaw_rate_tolerance)
         )
         locomotion_successes.append(
-            abs(float(command[0])) <= 0.05
+            abs(float(command[0])) <= LOCOMOTION_COMMAND_THRESHOLD
             or (
                 int(episode.get("second_half_support_alternations", 0)) >= 1
                 and int(episode.get("second_half_single_support_steps", 0)) >= 10
@@ -195,6 +203,7 @@ def summarize_episodes(
         "mean_forward_distance": float(np.mean(forward_distances)),
         "mean_lateral_displacement": float(np.mean(lateral_displacements)),
         "mean_forward_velocity": float(np.mean(mean_forward_velocities)),
+        "mean_velocity_tracking_error": float(np.mean(mean_velocity_tracking_errors)),
         "mean_abs_velocity_error": float(np.mean(mean_abs_velocity_errors)),
         "mean_abs_yaw_rate_error": float(np.mean(mean_abs_yaw_rate_errors)),
         "mean_abs_command_x": float(np.mean(mean_abs_command_x)),

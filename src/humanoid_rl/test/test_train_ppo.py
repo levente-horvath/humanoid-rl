@@ -8,6 +8,7 @@ def _summary(**overrides: float) -> dict[str, object]:
         "locomotion_success_rate": 1.0,
         "tracking_success_rate": 0.0,
         "mean_forward_velocity": 0.01,
+        "mean_velocity_tracking_error": 0.05,
         "mean_abs_velocity_error": 0.05,
         "mean_lateral_displacement": 0.02,
     }
@@ -25,10 +26,10 @@ def test_checkpoint_score_prioritizes_walking_gates() -> None:
 
 def test_checkpoint_score_uses_velocity_after_gates_match() -> None:
     faster = checkpoint_score(
-        _summary(mean_forward_velocity=0.02, mean_abs_velocity_error=0.04)
+        _summary(mean_forward_velocity=0.02, mean_velocity_tracking_error=0.04)
     )
     slower = checkpoint_score(
-        _summary(mean_forward_velocity=0.01, mean_abs_velocity_error=0.05)
+        _summary(mean_forward_velocity=0.01, mean_velocity_tracking_error=0.05)
     )
 
     assert faster > slower

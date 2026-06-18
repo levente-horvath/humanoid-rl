@@ -15,14 +15,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=1_000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--command-x", type=float, default=0.06)
-    parser.add_argument("--gait-period", type=float, default=1.17)
-    parser.add_argument("--step-length", type=float, default=0.063)
-    parser.add_argument("--step-height", type=float, default=0.018)
-    parser.add_argument("--lateral-amplitude", type=float, default=0.021)
-    parser.add_argument("--lateral-kp", type=float, default=0.37)
-    parser.add_argument("--lateral-kd", type=float, default=0.012)
-    parser.add_argument("--lateral-correction-limit", type=float, default=0.054)
-    parser.add_argument("--action-blend", type=float, default=0.365)
+    parser.add_argument("--gait-period", type=float, default=1.117)
+    parser.add_argument("--step-length", type=float, default=0.0343)
+    parser.add_argument("--step-height", type=float, default=0.02)
+    parser.add_argument("--lateral-amplitude", type=float, default=0.0288)
+    parser.add_argument("--lateral-kp", type=float, default=0.502)
+    parser.add_argument("--lateral-kd", type=float, default=0.0055)
+    parser.add_argument("--lateral-correction-limit", type=float, default=0.039)
+    parser.add_argument("--action-blend", type=float, default=0.389)
     parser.add_argument("--arm-amplitude", type=float, default=0.0)
     parser.add_argument("--summary-json", type=Path, default=None)
     return parser.parse_args()
@@ -93,6 +93,8 @@ def main() -> None:
         + second_half_counts[(0.0, 1.0)],
         "max_foot_heights": max_foot_heights.tolist(),
         "forward_distance": info["forward_distance"],
+        "mean_forward_velocity": info["mean_forward_velocity"],
+        "mean_abs_velocity_error": info["mean_abs_velocity_error"],
         "lateral_displacement": info["lateral_displacement"],
         "final_torso_height": info["torso_height"],
         "final_upright_cosine": info["upright_cosine"],
