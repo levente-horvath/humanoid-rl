@@ -191,6 +191,34 @@ def test_action_mapping_respects_joint_limits() -> None:
         normalized_action_to_joint_positions(np.ones_like(STAND_POSITIONS)),
         JOINT_LIMITS_HIGH,
     )
+
+
+def test_sagittal_action_ratio_preserves_reference_pitch_targets() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        action_blend=0.0,
+        action_scale=0.1,
+        sagittal_action_ratio=0.0,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+    action = np.ones(env.action_space.shape)
+    env._update_gait_startup()
+    reference = STAND_POSITIONS + env._gait_reference_offsets()
+
+    env.step(action)
+
+    np.testing.assert_allclose(env.data.ctrl[[1, 2, 3, 6, 7, 8]], reference[[1, 2, 3, 6, 7, 8]])
+    assert env.data.ctrl[0] > reference[0]
+    with pytest.raises(ValueError, match="sagittal_action_ratio"):
+        HumanoidStandEnv(sagittal_action_ratio=1.1)
+    env.close()
     np.testing.assert_allclose(
         normalized_action_to_joint_positions(-np.ones_like(STAND_POSITIONS)),
         JOINT_LIMITS_LOW,
@@ -414,6 +442,58 @@ def test_forward_command_reward_prefers_tracking_over_standing_or_wrong_way_moti
     env.close()
 
 
+def test_low_speed_tracking_reward_matches_evaluation_tolerance() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        max_episode_steps=2,
+    )
+    action = np.zeros(env.action_space.shape)
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+
+    env.data.qvel[0] = 0.03
+    env._filtered_forward_velocity = 0.03
+    tracking = env._reward_terms(action)
+    env.data.qvel[0] = 0.015
+    env._filtered_forward_velocity = 0.015
+    tolerance_edge = env._reward_terms(action)
+    env.data.qvel[0] = 0.0
+    env._filtered_forward_velocity = 0.0
+    standing = env._reward_terms(action)
+
+    assert tracking.command_tracking == pytest.approx(0.5)
+    assert tolerance_edge.command_tracking == pytest.approx(0.5 * np.exp(-1.0))
+    assert standing.command_tracking < 0.01
+    env.close()
+
+
+def test_command_velocity_filter_is_independent_of_gait_period() -> None:
+    slow_gait = HumanoidStandEnv(
+        gait_period=1.0,
+        max_episode_steps=2,
+    )
+    fast_gait = HumanoidStandEnv(
+        gait_period=0.5,
+        max_episode_steps=2,
+    )
+    command = np.array([0.03, 0.0])
+    slow_gait.reset(seed=0, options={"command": command})
+    fast_gait.reset(seed=0, options={"command": command})
+    slow_gait.data.qvel[0] = 0.1
+    fast_gait.data.qvel[0] = 0.1
+
+    slow_gait.step(np.zeros(slow_gait.action_space.shape))
+    fast_gait.step(np.zeros(fast_gait.action_space.shape))
+
+    assert slow_gait._filtered_forward_velocity == pytest.approx(
+        fast_gait._filtered_forward_velocity
+    )
+    slow_gait.close()
+    fast_gait.close()
+
+
 def test_moving_gait_reward_rejects_double_support_and_wrong_support_side() -> None:
     env = HumanoidStandEnv(max_episode_steps=2)
     env.reset(seed=0, options={"command": np.array([0.1, 0.0])})
@@ -523,6 +603,17 @@ def test_fixed_command_update_persists_across_resets() -> None:
     np.testing.assert_allclose(info["command"], np.array([0.02, -0.1]))
     with pytest.raises(ValueError, match="fixed command"):
         env.set_fixed_command(linear_x=np.inf, yaw_rate=0.0)
+    env.close()
+
+
+def test_sagittal_action_ratio_can_be_updated_for_curriculum() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+
+    env.set_sagittal_action_ratio(0.25)
+
+    assert env.sagittal_action_ratio == 0.25
+    with pytest.raises(ValueError, match="sagittal action ratio"):
+        env.set_sagittal_action_ratio(-0.1)
     env.close()
 
 

@@ -56,6 +56,7 @@ def parse_args() -> argparse.Namespace:
         default=0.25,
         help="Scale applied to policy actions before converting them to joint targets.",
     )
+    parser.add_argument("--sagittal-action-ratio", type=float, default=1.0)
     parser.add_argument(
         "--stochastic",
         action="store_true",
@@ -91,6 +92,7 @@ def main() -> None:
         "render_mode": "human",
         "max_episode_steps": args.steps,
         "action_scale": args.action_scale,
+        "sagittal_action_ratio": args.sagittal_action_ratio,
         "disturbance_force_scale": args.disturbance_force_scale,
         "disturbance_interval_steps": args.disturbance_interval_steps,
         "disturbance_duration_steps": args.disturbance_duration_steps,

@@ -137,6 +137,7 @@ Run the guarded `0.03 m/s` robustness curriculum:
   --min-locomotion-rate 0.8 \
   --eval-seed 10000 \
   --action-scale 0.10 \
+  --sagittal-action-ratio 0.25 \
   --reward-scale 0.01 \
   --total-timesteps 100000 \
   --ppo-rollout-steps 1024 \
@@ -167,10 +168,20 @@ the target distribution. Early-stopping patience starts only after that ramp is
 complete. Forward-progress reward is capped at commanded speed, and checkpoint
 tie-breaking uses survivor-conditioned velocity, so launch-and-fall
 trajectories cannot masquerade as progress.
+Low-speed command tracking uses a two-second velocity filter and a tolerance
+scaled to the command magnitude. This prevents the reference gait's normal
+within-step velocity oscillation from dominating the learning signal.
 The command curriculum simultaneously advances from `0.01` to `0.03 m/s`.
 Checkpoints below the survival or locomotion guardrails are ranked only by
 those gates; once feasible, task success and survivor second-half velocity
 select the best model.
+
+The policy is a residual controller around the reference gait. Use
+`--sagittal-action-ratio 0.25` for the current research recipe so PPO can trim
+hip, knee, and ankle pitch targets without replacing the leg trajectory.
+`--sagittal-action-curriculum-start` can ramp that authority during an
+experiment. Full authority is supported, but current 100-seed audits show that
+it reduces robustness.
 
 ## Current Intent
 
@@ -188,16 +199,17 @@ control to the gait.
 Resets are neutral: commands do not inject initial torso lean or forward
 velocity. Startup waits at least 25 steps for torso tilt and base motion to
 settle, forces engagement by step 200, and begins from the empirically safer
-`3*pi/2` gait phase. On a clean reset, the zero-residual reference survives
-1,000 steps with 12 support alternations, moves 18.0 cm forward, and drifts
-2.6 mm laterally. It survives 3,000 steps, travels 31.9 cm, and retains 18
-second-half support alternations. This is sustained stepping, but still slow.
+`3*pi/2` gait phase. At the reference evaluator's `0.06 m/s` command, a clean
+zero-residual rollout survives 1,000 steps, moves 18.8 cm forward, and drifts
+3.0 cm laterally. It survives 3,000 steps and travels 33.4 cm while continuing
+to alternate support. This is sustained stepping, but still slow.
 
-On an untouched 100-seed randomized benchmark at `0.03 m/s`, zero residual
-achieves 58% survival, 83% locomotion, 32% tracking, and 18% complete task
-success. The high-confidence command-curriculum checkpoint reaches 60%, 82%,
-37%, and 23%. Survivor speed is `0.0109 m/s`, with `0.0091 m/s` sustained in
-the second half. Robust `0.03 m/s` performance is
-therefore the active gate before resuming toward `0.06 m/s`. A checkpoint must survive,
-track episode mean velocity, and sustain support changes; standing still,
-rocking, shuffling, or briefly moving before a fall does not count.
+On fresh 100-seed randomized audits at `0.03 m/s`, the robust reference and
+25%-authority policy are around 81-82% survival with survivor speed near
+`0.012 m/s`. A staged ramp to full sagittal authority fell to 78% survival and
+70% locomotion on a disjoint audit, so that checkpoint was rejected. Two
+follow-up PPO runs with a command-aligned tracking reward also failed to beat
+their timestep-zero checkpoint. Robust `0.03 m/s` performance is therefore
+still the active gate before moving toward `0.06 m/s`. A checkpoint must
+survive, track episode mean velocity, and sustain support changes; standing
+still, rocking, shuffling, or briefly moving before a fall does not count.

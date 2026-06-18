@@ -86,6 +86,7 @@ def parse_args() -> argparse.Namespace:
         default=0.25,
         help="Scale applied to policy actions before converting them to joint targets.",
     )
+    parser.add_argument("--sagittal-action-ratio", type=float, default=1.0)
     parser.add_argument(
         "--max-steps",
         type=int,
@@ -260,6 +261,7 @@ def evaluate_model_path(
     action_scale: float,
     max_steps: int,
     deterministic: bool,
+    sagittal_action_ratio: float = 1.0,
     reset_noise_scale: float | None = None,
     base_xy_noise_scale: float | None = None,
     base_tilt_noise_scale: float | None = None,
@@ -296,6 +298,7 @@ def evaluate_model_path(
         env_kwargs = {
             "max_episode_steps": max_steps,
             "action_scale": action_scale,
+            "sagittal_action_ratio": sagittal_action_ratio,
             "disturbance_force_scale": disturbance_force_scale,
             "disturbance_interval_steps": disturbance_interval_steps,
             "disturbance_duration_steps": disturbance_duration_steps,
@@ -386,6 +389,7 @@ def evaluate_model_path(
         "base_tilt_noise_scale": base_tilt_noise_scale,
         "push_velocity_scale": push_velocity_scale,
     }
+    summary["sagittal_action_ratio"] = sagittal_action_ratio
     summary["disturbance"] = {
         "force_scale": disturbance_force_scale,
         "interval_steps": disturbance_interval_steps,
@@ -413,6 +417,7 @@ def main() -> None:
             sample_command=args.sample_command,
             clean_reset=args.clean_reset,
             action_scale=args.action_scale,
+            sagittal_action_ratio=args.sagittal_action_ratio,
             reset_noise_scale=args.reset_noise_scale,
             base_xy_noise_scale=args.base_xy_noise_scale,
             base_tilt_noise_scale=args.base_tilt_noise_scale,

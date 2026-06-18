@@ -40,6 +40,9 @@ MIN_UPRIGHT_COSINE = 0.60
 MAX_LATERAL_DISPLACEMENT = 0.50
 LOCOMOTION_COMMAND_THRESHOLD = 0.005
 COMMAND_TRACKING_WEIGHT = 0.5
+COMMAND_VELOCITY_FILTER_TIME_CONSTANT = 2.0
+MIN_LINEAR_TRACKING_SCALE = 0.01
+MIN_YAW_TRACKING_SCALE = 0.1
 FORWARD_PROGRESS_WEIGHT = 3.0
 RESET_POSE = STAND_POSITIONS.copy()
 
@@ -106,14 +109,14 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         disturbance_force_scale: float = 0.0,
         disturbance_interval_steps: int = 0,
         disturbance_duration_steps: int = 1,
-        gait_period: float = 0.75,
+        gait_period: float = 0.65,
         gait_step_length: float = 0.05,
         gait_step_height: float = 0.0216,
         gait_lateral_amplitude: float = 0.0294,
         gait_lateral_kp: float = 0.688,
         gait_lateral_kd: float = 0.0196,
         gait_lateral_correction_limit: float = 0.0684,
-        gait_forward_lean: float = 0.0071,
+        gait_forward_lean: float = 0.0085,
         gait_startup_steps: int = 25,
         gait_startup_max_steps: int = 200,
         gait_startup_ramp_steps: int = 5,
@@ -121,6 +124,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.2526,
         action_scale: float = 0.25,
+        sagittal_action_ratio: float = 1.0,
         reward_scale: float = 1.0,
         max_episode_steps: int = 1_000,
         render_mode: str | None = None,
@@ -175,6 +179,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.gait_lateral_correction_limit = gait_lateral_correction_limit
         self.action_blend = action_blend
         self.action_scale = action_scale
+        if not 0.0 <= sagittal_action_ratio <= 1.0:
+            raise ValueError("sagittal_action_ratio must be in [0, 1]")
+        self.sagittal_action_ratio = sagittal_action_ratio
         if reward_scale <= 0.0:
             raise ValueError("reward_scale must be positive")
         self.reward_scale = reward_scale
@@ -277,6 +284,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         effective_action = clipped_action * float(np.clip(self.action_scale, 0.0, 1.0))
+        effective_action[[1, 2, 3, 6, 7, 8]] *= self.sagittal_action_ratio
         desired_targets = normalized_action_to_joint_positions(effective_action)
         self._update_gait_startup()
         desired_targets += self._gait_reference_offsets()
@@ -291,7 +299,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         self._step_count += 1
         env_dt = self.model.opt.timestep * self.frame_skip
-        velocity_filter_alpha = 1.0 - np.exp(-env_dt / self.gait_period)
+        velocity_filter_alpha = 1.0 - np.exp(
+            -env_dt / COMMAND_VELOCITY_FILTER_TIME_CONSTANT
+        )
         self._filtered_forward_velocity += velocity_filter_alpha * (
             float(self.data.qvel[0]) - self._filtered_forward_velocity
         )
@@ -480,8 +490,19 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_angular_velocity = self.data.qvel[3:6].copy()
         velocity_error = self._filtered_forward_velocity - float(self.command[0])
         yaw_rate_error = yaw_rate - float(self.command[1])
+        velocity_tracking_scale = max(
+            MIN_LINEAR_TRACKING_SCALE,
+            0.5 * abs(float(self.command[0])),
+        )
+        yaw_tracking_scale = max(
+            MIN_YAW_TRACKING_SCALE,
+            0.5 * abs(float(self.command[1])),
+        )
         command_tracking = COMMAND_TRACKING_WEIGHT * np.exp(
-            -(25.0 * velocity_error**2 + 4.0 * yaw_rate_error**2)
+            -(
+                (velocity_error / velocity_tracking_scale) ** 2
+                + (yaw_rate_error / yaw_tracking_scale) ** 2
+            )
         )
         control_cost = 0.08 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - NOMINAL_TORSO_HEIGHT))
@@ -691,6 +712,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "sample_command": False,
             "command": command.copy(),
         }
+
+    def set_sagittal_action_ratio(self, ratio: float) -> None:
+        if not 0.0 <= ratio <= 1.0:
+            raise ValueError("sagittal action ratio must be in [0, 1]")
+        self.sagittal_action_ratio = ratio
 
     def set_disturbance_force_scale(self, force_scale: float) -> None:
         force_scale = float(force_scale)

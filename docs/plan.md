@@ -80,24 +80,30 @@ Exit criteria:
 Current status: the observation includes torso-relative foot positions and
 contacts, while the reference uses foot-space swing targets, planar leg IK, and
 lateral weight transfer plus a small command-directed center-of-mass lean.
-Neutral resets do not inject command-dependent lean or velocity. The
-zero-residual reference uses a state-based startup hold and enters at the safer
-`3*pi/2` gait phase. It survives 1,000 clean steps, changes support 12 times, and
-averages `0.0180 m/s`. It survives 3,000 clean steps, travels 31.9 cm, and keeps
-18 second-half support alternations. On an untouched 100-seed randomized
-benchmark at `0.03 m/s`, PPO improves survival from 58% to 60%, tracking from
-32% to 37%, and complete task success from 18% to 23%; locomotion remains
-roughly flat at 82-83%. Survivor second-half speed is `0.0091 m/s`. Robust
-`0.03 m/s` performance is therefore the active frontier before `0.06 m/s`
-tracking. PPO now uses scaled rewards,
-full-episode rollouts, a gait-cycle
-tracking state, explicit lateral-drift failure, and protected periodic
-checkpoints. A reset curriculum now closes the gap between the clean reference
-and ordinary noisy starts, with checkpoint evaluation on a disjoint seed range.
-Command speed ramps from `0.01` to `0.03 m/s`; survival and locomotion are hard
-checkpoint guardrails, followed by task success and survivor second-half speed.
-Checkpoint selection uses 100 episodes on held-out seeds to reduce selection
-noise.
+Neutral resets do not inject command-dependent lean or velocity. The robust
+reference uses a state-based startup hold, enters at the safer `3*pi/2` gait
+phase, and runs a `0.65 s` period with `0.05 m` steps and `0.0085 rad` forward
+lean. At a `0.06 m/s` command it travels 18.8 cm over 1,000 clean steps and
+33.4 cm over 3,000 steps while continuing to alternate support.
+
+The learned controller is explicitly residual. Sagittal pitch authority can be
+bounded independently and ramped during training; `0.25` is the current safe
+research setting. A 25%-to-100% authority curriculum produced a stronger
+in-distribution checkpoint but regressed to 78% survival and 70% locomotion on
+fresh seeds, below the pitch-locked reference, so it was rejected. Low-speed
+command tracking now uses a command-scaled tolerance and a two-second velocity
+filter instead of treating gait-cycle velocity oscillation as tracking error.
+Two guarded retraining probes still selected timestep zero as best. This is
+useful negative evidence: the next gate is a lower-dimensional or otherwise
+structured residual action parameterization, not a longer version of the same
+14-joint PPO run.
+
+PPO uses scaled rewards, full-episode rollouts, a gait-cycle tracking state,
+explicit lateral-drift failure, and protected periodic checkpoints. Reset and
+command curricula close the gap between clean and noisy starts. Survival and
+locomotion are hard checkpoint guardrails, followed by task success and
+survivor second-half speed. Checkpoint selection uses 100 episodes on held-out
+seeds to reduce selection noise.
 The policy observes gait-reference activation so it can distinguish startup
 recovery from active stepping. Gate 4
 also caps progress credit at commanded speed to reject ballistic reward

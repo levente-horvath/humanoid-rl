@@ -145,6 +145,24 @@ def parse_args() -> argparse.Namespace:
         help="Scale applied to policy actions before converting them to joint targets.",
     )
     parser.add_argument(
+        "--sagittal-action-ratio",
+        type=float,
+        default=1.0,
+        help="Fraction of residual authority retained on hip/knee/ankle pitch joints.",
+    )
+    parser.add_argument(
+        "--sagittal-action-curriculum-start",
+        type=float,
+        default=None,
+        help="Ramp sagittal residual authority from this ratio to --sagittal-action-ratio.",
+    )
+    parser.add_argument(
+        "--sagittal-action-curriculum-fraction",
+        type=float,
+        default=0.5,
+        help="Fraction of training used to reach full configured sagittal authority.",
+    )
+    parser.add_argument(
         "--reward-scale",
         type=float,
         default=0.1,
@@ -257,6 +275,7 @@ def _make_env(
     sample_command: bool,
     clean_reset: bool,
     action_scale: float,
+    sagittal_action_ratio: float,
     reward_scale: float,
     disturbance_force_scale: float,
     disturbance_interval_steps: int,
@@ -264,6 +283,7 @@ def _make_env(
 ) -> HumanoidStandEnv:
     env_kwargs = {
         "action_scale": action_scale,
+        "sagittal_action_ratio": sagittal_action_ratio,
         "reward_scale": reward_scale,
         "disturbance_force_scale": disturbance_force_scale,
         "disturbance_interval_steps": disturbance_interval_steps,
@@ -294,6 +314,7 @@ def _evaluate_model(
     sample_command: bool,
     clean_reset: bool,
     action_scale: float,
+    sagittal_action_ratio: float,
     reward_scale: float,
     max_steps: int,
     episodes: int,
@@ -308,6 +329,7 @@ def _evaluate_model(
         env_kwargs = {
             "max_episode_steps": max_steps,
             "action_scale": action_scale,
+            "sagittal_action_ratio": sagittal_action_ratio,
             "reward_scale": reward_scale,
             "disturbance_force_scale": disturbance_force_scale,
             "disturbance_interval_steps": disturbance_interval_steps,
@@ -402,6 +424,15 @@ def main() -> None:
     args = parse_args()
     if args.reward_scale <= 0.0:
         raise SystemExit("--reward-scale must be positive")
+    if not 0.0 <= args.sagittal_action_ratio <= 1.0:
+        raise SystemExit("--sagittal-action-ratio must be in [0, 1]")
+    if not 0.0 < args.sagittal_action_curriculum_fraction <= 1.0:
+        raise SystemExit("--sagittal-action-curriculum-fraction must be in (0, 1]")
+    if args.sagittal_action_curriculum_start is not None:
+        if not 0.0 <= args.sagittal_action_curriculum_start <= args.sagittal_action_ratio:
+            raise SystemExit(
+                "--sagittal-action-curriculum-start must be in [0, target ratio]"
+            )
     if args.clean_reset and args.reset_curriculum:
         raise SystemExit("--clean-reset and --reset-curriculum are mutually exclusive")
     if not 0.0 < args.reset_curriculum_fraction <= 1.0:
@@ -477,6 +508,18 @@ def main() -> None:
             )
             return True
 
+    class LinearSagittalAuthorityCurriculum(BaseCallback):
+        def _on_step(self) -> bool:
+            progress = 1.0 - self.model._current_progress_remaining
+            ratio = curriculum_value(
+                args.sagittal_action_curriculum_start,
+                args.sagittal_action_ratio,
+                progress,
+                args.sagittal_action_curriculum_fraction,
+            )
+            self.training_env.env_method("set_sagittal_action_ratio", ratio)
+            return True
+
     class WalkingCheckpointCallback(BaseCallback):
         def __init__(self) -> None:
             super().__init__()
@@ -497,6 +540,7 @@ def main() -> None:
                 sample_command=args.sample_command,
                 clean_reset=args.clean_reset,
                 action_scale=args.action_scale,
+                sagittal_action_ratio=args.sagittal_action_ratio,
                 reward_scale=args.reward_scale,
                 max_steps=1_000,
                 episodes=args.checkpoint_eval_episodes,
@@ -533,7 +577,15 @@ def main() -> None:
                     args.command_curriculum_start is None
                     or training_progress >= args.command_curriculum_fraction
                 )
-                if reset_curriculum_complete and command_curriculum_complete:
+                authority_curriculum_complete = (
+                    args.sagittal_action_curriculum_start is None
+                    or training_progress >= args.sagittal_action_curriculum_fraction
+                )
+                if (
+                    reset_curriculum_complete
+                    and command_curriculum_complete
+                    and authority_curriculum_complete
+                ):
                     self.evaluations_without_improvement += 1
                 else:
                     self.evaluations_without_improvement = 0
@@ -577,6 +629,11 @@ def main() -> None:
             sample_command=args.sample_command,
             clean_reset=args.clean_reset or args.reset_curriculum,
             action_scale=args.action_scale,
+            sagittal_action_ratio=(
+                args.sagittal_action_curriculum_start
+                if args.sagittal_action_curriculum_start is not None
+                else args.sagittal_action_ratio
+            ),
             reward_scale=args.reward_scale,
             disturbance_force_scale=training_force_scale,
             disturbance_interval_steps=args.disturbance_interval_steps,
@@ -621,6 +678,8 @@ def main() -> None:
         callbacks.append(LinearResetCurriculum())
     if args.command_curriculum_start is not None:
         callbacks.append(LinearCommandCurriculum())
+    if args.sagittal_action_curriculum_start is not None:
+        callbacks.append(LinearSagittalAuthorityCurriculum())
     if args.disturbance_curriculum_start is not None:
         callbacks.append(
             LinearDisturbanceCurriculum(
@@ -649,6 +708,7 @@ def main() -> None:
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
         action_scale=args.action_scale,
+        sagittal_action_ratio=args.sagittal_action_ratio,
         reward_scale=args.reward_scale,
         disturbance_force_scale=args.disturbance_force_scale,
         disturbance_interval_steps=args.disturbance_interval_steps,
@@ -673,6 +733,7 @@ def main() -> None:
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
         action_scale=args.action_scale,
+        sagittal_action_ratio=args.sagittal_action_ratio,
         reward_scale=args.reward_scale,
         max_steps=1_000,
         episodes=args.eval_episodes,
@@ -711,6 +772,12 @@ def main() -> None:
             "fraction": args.command_curriculum_fraction,
         },
         "action_scale": args.action_scale,
+        "sagittal_action_ratio": args.sagittal_action_ratio,
+        "sagittal_action_curriculum": {
+            "start": args.sagittal_action_curriculum_start,
+            "target": args.sagittal_action_ratio,
+            "fraction": args.sagittal_action_curriculum_fraction,
+        },
         "reward_scale": args.reward_scale,
         "log_std_init": args.log_std_init,
         "learning_rate": args.learning_rate,
