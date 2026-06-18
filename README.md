@@ -183,6 +183,21 @@ hip, knee, and ankle pitch targets without replacing the leg trajectory.
 experiment. Full authority is supported, but current 100-seed audits show that
 it reduces robustness.
 
+The experimental `--action-mode structured` replaces the 14 independent joint
+actions with six gait coordinates:
+
+1. left foot placement
+2. left leg extension
+3. right foot placement
+4. right leg extension
+5. coordinated lateral balance
+6. coordinated forward lean
+
+Zero structured action exactly reproduces the reference gait. Structured
+checkpoints must also be evaluated and played with `--action-mode structured`;
+their policy heads are intentionally incompatible with joint-action
+checkpoints.
+
 ## Current Intent
 
 Standing is now the regression baseline. The walking curriculum validates
@@ -213,3 +228,10 @@ their timestep-zero checkpoint. Robust `0.03 m/s` performance is therefore
 still the active gate before moving toward `0.06 m/s`. A checkpoint must
 survive, track episode mean velocity, and sustain support changes; standing
 still, rocking, shuffling, or briefly moving before a fall does not count.
+
+The first structured PPO run stayed much closer to the reference than the
+14-joint runs. On a 300-seed audit it reached 83.0% survival, 33.7% tracking,
+and 27.0% task success. The zero-residual reference reached 84.7%, 32.3%, and
+27.0% on the same seeds. This validates the safer action parameterization but
+does not yet demonstrate a learned improvement. The next structured experiment
+should target perturbation recovery rather than relearning nominal walking.

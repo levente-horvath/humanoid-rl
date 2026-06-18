@@ -81,6 +81,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--disturbance-interval-steps", type=int, default=0)
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
+        "--action-mode",
+        choices=("joint", "structured"),
+        default="joint",
+    )
+    parser.add_argument(
         "--action-scale",
         type=float,
         default=0.25,
@@ -258,6 +263,7 @@ def evaluate_model_path(
     command_yaw: float,
     sample_command: bool,
     clean_reset: bool,
+    action_mode: str,
     action_scale: float,
     max_steps: int,
     deterministic: bool,
@@ -297,6 +303,7 @@ def evaluate_model_path(
     for episode_index in range(episodes):
         env_kwargs = {
             "max_episode_steps": max_steps,
+            "action_mode": action_mode,
             "action_scale": action_scale,
             "sagittal_action_ratio": sagittal_action_ratio,
             "disturbance_force_scale": disturbance_force_scale,
@@ -390,6 +397,7 @@ def evaluate_model_path(
         "push_velocity_scale": push_velocity_scale,
     }
     summary["sagittal_action_ratio"] = sagittal_action_ratio
+    summary["action_mode"] = action_mode
     summary["disturbance"] = {
         "force_scale": disturbance_force_scale,
         "interval_steps": disturbance_interval_steps,
@@ -416,6 +424,7 @@ def main() -> None:
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
             clean_reset=args.clean_reset,
+            action_mode=args.action_mode,
             action_scale=args.action_scale,
             sagittal_action_ratio=args.sagittal_action_ratio,
             reset_noise_scale=args.reset_noise_scale,

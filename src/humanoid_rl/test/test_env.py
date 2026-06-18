@@ -225,6 +225,67 @@ def test_sagittal_action_ratio_preserves_reference_pitch_targets() -> None:
     )
 
 
+def test_structured_action_mode_uses_six_residual_coordinates() -> None:
+    env = HumanoidStandEnv(action_mode="structured", max_episode_steps=2)
+
+    assert env.action_space.shape == (6,)
+    with pytest.raises(ValueError, match="action_mode"):
+        HumanoidStandEnv(action_mode="unsupported")
+    env.close()
+
+
+def test_zero_structured_action_reproduces_gait_reference() -> None:
+    env = HumanoidStandEnv(
+        action_mode="structured",
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        action_blend=0.0,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+    env._update_gait_startup()
+    reference = STAND_POSITIONS + env._gait_reference_offsets()
+
+    env.step(np.zeros(env.action_space.shape))
+
+    np.testing.assert_allclose(env.data.ctrl, reference)
+    env.close()
+
+
+def test_structured_balance_residual_coordinates_hip_and_ankle_roll() -> None:
+    env = HumanoidStandEnv(
+        action_mode="structured",
+        action_scale=0.1,
+        action_blend=0.0,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+    env._update_gait_startup()
+    reference = STAND_POSITIONS + env._gait_reference_offsets()
+    action = np.zeros(env.action_space.shape)
+    action[4] = 1.0
+
+    env.step(action)
+
+    np.testing.assert_allclose(
+        env.data.ctrl[[0, 5]] - reference[[0, 5]],
+        np.array([0.02, 0.02]),
+    )
+    np.testing.assert_allclose(
+        env.data.ctrl[[4, 9]] - reference[[4, 9]],
+        np.array([-0.02, -0.02]),
+    )
+    env.close()
+
+
 def test_policy_observation_builder_matches_env_observation_shape() -> None:
     observation = build_policy_observation(
         joint_positions=np.zeros_like(STAND_POSITIONS),

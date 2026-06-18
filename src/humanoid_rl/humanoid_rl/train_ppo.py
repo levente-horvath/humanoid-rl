@@ -139,6 +139,12 @@ def parse_args() -> argparse.Namespace:
         help="Fraction of training used to reach full reset randomization.",
     )
     parser.add_argument(
+        "--action-mode",
+        choices=("joint", "structured"),
+        default="joint",
+        help="Use direct joint residuals or six structured gait residuals.",
+    )
+    parser.add_argument(
         "--action-scale",
         type=float,
         default=0.25,
@@ -274,6 +280,7 @@ def _make_env(
     command_yaw: float,
     sample_command: bool,
     clean_reset: bool,
+    action_mode: str,
     action_scale: float,
     sagittal_action_ratio: float,
     reward_scale: float,
@@ -282,6 +289,7 @@ def _make_env(
     disturbance_duration_steps: int,
 ) -> HumanoidStandEnv:
     env_kwargs = {
+        "action_mode": action_mode,
         "action_scale": action_scale,
         "sagittal_action_ratio": sagittal_action_ratio,
         "reward_scale": reward_scale,
@@ -313,6 +321,7 @@ def _evaluate_model(
     command_yaw: float,
     sample_command: bool,
     clean_reset: bool,
+    action_mode: str,
     action_scale: float,
     sagittal_action_ratio: float,
     reward_scale: float,
@@ -328,6 +337,7 @@ def _evaluate_model(
     for episode_index in range(episodes):
         env_kwargs = {
             "max_episode_steps": max_steps,
+            "action_mode": action_mode,
             "action_scale": action_scale,
             "sagittal_action_ratio": sagittal_action_ratio,
             "reward_scale": reward_scale,
@@ -539,6 +549,7 @@ def main() -> None:
                 command_yaw=args.command_yaw,
                 sample_command=args.sample_command,
                 clean_reset=args.clean_reset,
+                action_mode=args.action_mode,
                 action_scale=args.action_scale,
                 sagittal_action_ratio=args.sagittal_action_ratio,
                 reward_scale=args.reward_scale,
@@ -628,6 +639,7 @@ def main() -> None:
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
             clean_reset=args.clean_reset or args.reset_curriculum,
+            action_mode=args.action_mode,
             action_scale=args.action_scale,
             sagittal_action_ratio=(
                 args.sagittal_action_curriculum_start
@@ -707,6 +719,7 @@ def main() -> None:
         command_yaw=args.command_yaw,
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
+        action_mode=args.action_mode,
         action_scale=args.action_scale,
         sagittal_action_ratio=args.sagittal_action_ratio,
         reward_scale=args.reward_scale,
@@ -732,6 +745,7 @@ def main() -> None:
         command_yaw=args.command_yaw,
         sample_command=args.sample_command,
         clean_reset=args.clean_reset,
+        action_mode=args.action_mode,
         action_scale=args.action_scale,
         sagittal_action_ratio=args.sagittal_action_ratio,
         reward_scale=args.reward_scale,
@@ -772,6 +786,7 @@ def main() -> None:
             "fraction": args.command_curriculum_fraction,
         },
         "action_scale": args.action_scale,
+        "action_mode": args.action_mode,
         "sagittal_action_ratio": args.sagittal_action_ratio,
         "sagittal_action_curriculum": {
             "start": args.sagittal_action_curriculum_start,

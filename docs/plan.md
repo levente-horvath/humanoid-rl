@@ -98,6 +98,19 @@ useful negative evidence: the next gate is a lower-dimensional or otherwise
 structured residual action parameterization, not a longer version of the same
 14-joint PPO run.
 
+That lower-dimensional path now exists as `action_mode=structured`. It exposes
+six coordinated gait residuals for bilateral foot placement, bilateral leg
+extension, lateral balance, and forward lean. Zero action is exactly the
+reference gait, and all evaluation and playback tools carry the mode
+explicitly. The first 100k-step run remained close to the reference instead of
+overwriting it. On 300 fresh seeds it traded 1.7 percentage points of survival
+for 1.4 points of tracking while task success stayed equal at 27%. This is not
+enough to promote the checkpoint, but it validates the parameterization.
+
+The next experiment should keep nominal walking fixed and train the structured
+policy on timed horizontal disturbances. Success means improving recovery over
+the zero-residual reference without reducing clean-seed survival.
+
 PPO uses scaled rewards, full-episode rollouts, a gait-cycle tracking state,
 explicit lateral-drift failure, and protected periodic checkpoints. Reset and
 command curricula close the gap between clean and noisy starts. Survival and

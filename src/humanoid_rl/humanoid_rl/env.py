@@ -45,6 +45,11 @@ MIN_LINEAR_TRACKING_SCALE = 0.01
 MIN_YAW_TRACKING_SCALE = 0.1
 FORWARD_PROGRESS_WEIGHT = 3.0
 RESET_POSE = STAND_POSITIONS.copy()
+STRUCTURED_ACTION_DIM = 6
+STRUCTURED_FOOT_X_SCALE = 0.20
+STRUCTURED_LEG_EXTENSION_SCALE = 0.10
+STRUCTURED_LATERAL_SCALE = 0.20
+STRUCTURED_LEAN_SCALE = 0.15
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_start_phase: float = 1.5 * np.pi,
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.2526,
+        action_mode: str = "joint",
         action_scale: float = 0.25,
         sagittal_action_ratio: float = 1.0,
         reward_scale: float = 1.0,
@@ -178,6 +184,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             raise ValueError("gait_lateral_correction_limit must be non-negative")
         self.gait_lateral_correction_limit = gait_lateral_correction_limit
         self.action_blend = action_blend
+        if action_mode not in {"joint", "structured"}:
+            raise ValueError("action_mode must be 'joint' or 'structured'")
+        self.action_mode = action_mode
         self.action_scale = action_scale
         if not 0.0 <= sagittal_action_ratio <= 1.0:
             raise ValueError("sagittal_action_ratio must be in [0, 1]")
@@ -201,10 +210,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         )
 
         self.joint_count = self.model.nu
+        action_dim = (
+            self.joint_count if self.action_mode == "joint" else STRUCTURED_ACTION_DIM
+        )
         self.action_space = spaces.Box(
             low=-1.0,
             high=1.0,
-            shape=(self.joint_count,),
+            shape=(action_dim,),
             dtype=np.float32,
         )
 
@@ -220,7 +232,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._reset_command_options: dict[str, Any] = {"sample_command": False}
         self._viewer: Any | None = None
         self._step_count = 0
-        self._previous_action = np.zeros(self.joint_count, dtype=np.float64)
+        self._previous_action = np.zeros(action_dim, dtype=np.float64)
         self._current_targets = RESET_POSE.copy()
         self._episode_start_xy = np.zeros(2, dtype=np.float64)
         self._episode_abs_velocity_error_sum = 0.0
@@ -283,11 +295,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
-        effective_action = clipped_action * float(np.clip(self.action_scale, 0.0, 1.0))
-        effective_action[[1, 2, 3, 6, 7, 8]] *= self.sagittal_action_ratio
-        desired_targets = normalized_action_to_joint_positions(effective_action)
         self._update_gait_startup()
-        desired_targets += self._gait_reference_offsets()
+        desired_targets = self._action_targets(clipped_action)
         desired_targets = np.clip(desired_targets, self.model.actuator_ctrlrange[:, 0], self.model.actuator_ctrlrange[:, 1])
         applied_targets = self._blend_action_targets(desired_targets)
         self.data.ctrl[:] = applied_targets
@@ -338,6 +347,19 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         )
         return observation, self.reward_scale * reward_terms.total, terminated, truncated, info
 
+    def _action_targets(self, action: np.ndarray) -> np.ndarray:
+        effective_action = action * float(np.clip(self.action_scale, 0.0, 1.0))
+        reference_offsets = self._gait_reference_offsets()
+        if self.action_mode == "structured":
+            return (
+                RESET_POSE
+                + reference_offsets
+                + self._structured_residual_offsets(effective_action)
+            )
+
+        effective_action[[1, 2, 3, 6, 7, 8]] *= self.sagittal_action_ratio
+        return normalized_action_to_joint_positions(effective_action) + reference_offsets
+
     def render(self) -> None:
         if self.render_mode != "human":
             return
@@ -373,7 +395,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         truncated: bool,
         reward_terms: RewardTerms | None = None,
     ) -> dict[str, Any]:
-        reward_terms = reward_terms or self._reward_terms(np.zeros(self.joint_count, dtype=np.float64))
+        reward_terms = reward_terms or self._reward_terms(
+            np.zeros(self.action_space.shape, dtype=np.float64)
+        )
         mean_abs_velocity_error = 0.0
         mean_abs_yaw_rate_error = 0.0
         mean_forward_velocity = 0.0
@@ -617,6 +641,49 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         offsets[12] = self.gait_arm_amplitude * direction * phase_sine
         offsets *= self._gait_activation_scale()
         return offsets
+
+    def _structured_residual_offsets(self, action: np.ndarray) -> np.ndarray:
+        offsets = np.zeros(self.joint_count, dtype=np.float64)
+        if abs(float(self.command[0])) <= LOCOMOTION_COMMAND_THRESHOLD:
+            return offsets
+
+        activation = self._gait_activation_scale()
+        if activation <= 0.0:
+            return offsets
+
+        direction = -np.sign(float(self.command[0]))
+        cycle_phase = self._gait_phase / (2.0 * np.pi)
+        left_x, left_extension = foot_space_target(
+            cycle_phase=cycle_phase,
+            step_length=direction * self.gait_step_length,
+            step_height=self.gait_step_height,
+        )
+        right_x, right_extension = foot_space_target(
+            cycle_phase=cycle_phase + 0.5,
+            step_length=direction * self.gait_step_length,
+            step_height=self.gait_step_height,
+        )
+        sagittal_ratio = self.sagittal_action_ratio
+        offsets[[1, 2, 3]] = planar_leg_ik(
+            foot_x=left_x
+            + sagittal_ratio * STRUCTURED_FOOT_X_SCALE * float(action[0]),
+            leg_extension=left_extension
+            + sagittal_ratio * STRUCTURED_LEG_EXTENSION_SCALE * float(action[1]),
+        ) - planar_leg_ik(foot_x=left_x, leg_extension=left_extension)
+        offsets[[6, 7, 8]] = planar_leg_ik(
+            foot_x=right_x
+            + sagittal_ratio * STRUCTURED_FOOT_X_SCALE * float(action[2]),
+            leg_extension=right_extension
+            + sagittal_ratio * STRUCTURED_LEG_EXTENSION_SCALE * float(action[3]),
+        ) - planar_leg_ik(foot_x=right_x, leg_extension=right_extension)
+
+        lateral = STRUCTURED_LATERAL_SCALE * float(action[4])
+        offsets[[0, 5]] += lateral
+        offsets[[4, 9]] -= lateral
+        forward_lean = sagittal_ratio * STRUCTURED_LEAN_SCALE * float(action[5])
+        offsets[[1, 6]] += forward_lean
+        offsets[[3, 8]] -= forward_lean
+        return activation * offsets
 
     def _update_gait_startup(self) -> None:
         if self._gait_engagement_step is not None:
