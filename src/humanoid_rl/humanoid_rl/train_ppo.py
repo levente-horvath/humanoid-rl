@@ -21,13 +21,43 @@ def curriculum_progress(training_progress: float, ramp_fraction: float) -> float
     return float(np.clip(training_progress / ramp_fraction, 0.0, 1.0))
 
 
-def checkpoint_score(summary: dict[str, object]) -> float:
-    """Rank checkpoints by the walking gates before velocity fine-tuning."""
+def curriculum_value(
+    start: float, target: float, training_progress: float, ramp_fraction: float
+) -> float:
+    progress = curriculum_progress(training_progress, ramp_fraction)
+    return start + progress * (target - start)
+
+
+def checkpoint_score(
+    summary: dict[str, object],
+    *,
+    min_survival_rate: float = 0.5,
+    min_locomotion_rate: float = 0.8,
+) -> float:
+    """Rank task performance only after survival and locomotion guardrails pass."""
+    survival_rate = float(summary["success_rate"])
+    locomotion_rate = float(summary["locomotion_success_rate"])
+    feasible = (
+        survival_rate >= min_survival_rate
+        and locomotion_rate >= min_locomotion_rate
+    )
+    gate_score = 100_000.0 * survival_rate + 10_000.0 * locomotion_rate
+    if not feasible:
+        return gate_score
+    sustained_velocity = float(
+        summary.get(
+            "mean_surviving_second_half_forward_velocity",
+            summary.get(
+                "mean_surviving_forward_velocity",
+                summary["mean_forward_velocity"],
+            ),
+        )
+    )
     return float(
-        1_000_000.0 * float(summary["task_success_rate"])
-        + 100_000.0 * float(summary["success_rate"])
-        + 10_000.0 * float(summary["locomotion_success_rate"])
-        + 1_000.0 * float(summary["tracking_success_rate"])
+        2_000_000.0
+        + 1_000_000.0 * float(summary["task_success_rate"])
+        + 100_000.0 * float(summary["tracking_success_rate"])
+        + 1_000.0 * sustained_velocity
         + 100.0
         * float(
             summary.get(
@@ -79,6 +109,18 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=0.0,
         help="Fixed yaw-rate command for training and evaluation.",
+    )
+    parser.add_argument(
+        "--command-curriculum-start",
+        type=float,
+        default=None,
+        help="Ramp forward command from this value to --command-x during training.",
+    )
+    parser.add_argument(
+        "--command-curriculum-fraction",
+        type=float,
+        default=0.5,
+        help="Fraction of training used to reach --command-x.",
     )
     parser.add_argument(
         "--sample-command",
@@ -196,6 +238,8 @@ def parse_args() -> argparse.Namespace:
         default=3,
         help="Seeded episodes used for each periodic checkpoint evaluation.",
     )
+    parser.add_argument("--min-survival-rate", type=float, default=0.5)
+    parser.add_argument("--min-locomotion-rate", type=float, default=0.8)
     parser.add_argument(
         "--best-model-out",
         type=Path,
@@ -293,13 +337,16 @@ def _evaluate_model(
         terminated = False
         truncated = False
         contact_history: list[tuple[float, float]] = []
+        velocity_history: list[float] = []
         while not terminated and not truncated:
             action, _ = model.predict(observation, deterministic=True)
             observation, reward, terminated, truncated, info = env.step(action)
             total_reward += reward
             contact_history.append(tuple(info["foot_contacts"]))
+            velocity_history.append(float(env.data.qvel[0]))
 
         second_half_contacts = contact_history[len(contact_history) // 2 :]
+        second_half_velocities = velocity_history[len(velocity_history) // 2 :]
 
         episode_metrics.append(
             {
@@ -317,6 +364,7 @@ def _evaluate_model(
                 "forward_distance": info["forward_distance"],
                 "lateral_displacement": info["lateral_displacement"],
                 "mean_forward_velocity": info["mean_forward_velocity"],
+                "second_half_forward_velocity": float(np.mean(second_half_velocities)),
                 "mean_abs_velocity_error": info["mean_abs_velocity_error"],
                 "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
                 "disturbance_count": info["disturbance_count"],
@@ -363,6 +411,21 @@ def main() -> None:
         raise SystemExit("--clean-reset and --reset-curriculum are mutually exclusive")
     if not 0.0 < args.reset_curriculum_fraction <= 1.0:
         raise SystemExit("--reset-curriculum-fraction must be in (0, 1]")
+    if not 0.0 < args.command_curriculum_fraction <= 1.0:
+        raise SystemExit("--command-curriculum-fraction must be in (0, 1]")
+    if args.command_curriculum_start is not None:
+        if args.sample_command:
+            raise SystemExit("--command-curriculum-start cannot be used with --sample-command")
+        if args.command_x * args.command_curriculum_start < 0.0:
+            raise SystemExit(
+                "command curriculum start and target must have the same direction"
+            )
+        if abs(args.command_curriculum_start) > abs(args.command_x):
+            raise SystemExit("command curriculum start must not exceed the target magnitude")
+    if not 0.0 <= args.min_survival_rate <= 1.0:
+        raise SystemExit("--min-survival-rate must be in [0, 1]")
+    if not 0.0 <= args.min_locomotion_rate <= 1.0:
+        raise SystemExit("--min-locomotion-rate must be in [0, 1]")
     if args.eval_interval < 0 or args.eval_patience < 0:
         raise SystemExit("--eval-interval and --eval-patience must be non-negative")
     if args.checkpoint_eval_episodes <= 0:
@@ -403,6 +466,22 @@ def main() -> None:
             )
             return True
 
+    class LinearCommandCurriculum(BaseCallback):
+        def _on_step(self) -> bool:
+            progress = 1.0 - self.model._current_progress_remaining
+            command_x = curriculum_value(
+                args.command_curriculum_start,
+                args.command_x,
+                progress,
+                args.command_curriculum_fraction,
+            )
+            self.training_env.env_method(
+                "set_fixed_command",
+                linear_x=command_x,
+                yaw_rate=args.command_yaw,
+            )
+            return True
+
     class WalkingCheckpointCallback(BaseCallback):
         def __init__(self) -> None:
             super().__init__()
@@ -432,7 +511,11 @@ def main() -> None:
                 disturbance_interval_steps=args.disturbance_interval_steps,
                 disturbance_duration_steps=args.disturbance_duration_steps,
             )
-            score = checkpoint_score(summary)
+            score = checkpoint_score(
+                summary,
+                min_survival_rate=args.min_survival_rate,
+                min_locomotion_rate=args.min_locomotion_rate,
+            )
             record = {
                 "timesteps": int(self.model.num_timesteps),
                 "score": score,
@@ -447,11 +530,15 @@ def main() -> None:
                 self.model.save(str(self.best_model_out))
             else:
                 training_progress = 1.0 - self.model._current_progress_remaining
-                curriculum_complete = (
+                reset_curriculum_complete = (
                     not args.reset_curriculum
                     or training_progress >= args.reset_curriculum_fraction
                 )
-                if curriculum_complete:
+                command_curriculum_complete = (
+                    args.command_curriculum_start is None
+                    or training_progress >= args.command_curriculum_fraction
+                )
+                if reset_curriculum_complete and command_curriculum_complete:
                     self.evaluations_without_improvement += 1
                 else:
                     self.evaluations_without_improvement = 0
@@ -486,7 +573,11 @@ def main() -> None:
 
     train_env = Monitor(
         _make_env(
-            command_x=args.command_x,
+            command_x=(
+                args.command_curriculum_start
+                if args.command_curriculum_start is not None
+                else args.command_x
+            ),
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
             clean_reset=args.clean_reset or args.reset_curriculum,
@@ -533,6 +624,8 @@ def main() -> None:
     callbacks = []
     if args.reset_curriculum:
         callbacks.append(LinearResetCurriculum())
+    if args.command_curriculum_start is not None:
+        callbacks.append(LinearCommandCurriculum())
     if args.disturbance_curriculum_start is not None:
         callbacks.append(
             LinearDisturbanceCurriculum(
@@ -617,6 +710,11 @@ def main() -> None:
         "clean_reset": args.clean_reset,
         "reset_curriculum": args.reset_curriculum,
         "reset_curriculum_fraction": args.reset_curriculum_fraction,
+        "command_curriculum": {
+            "start": args.command_curriculum_start,
+            "target": args.command_x,
+            "fraction": args.command_curriculum_fraction,
+        },
         "action_scale": args.action_scale,
         "reward_scale": args.reward_scale,
         "log_std_init": args.log_std_init,
@@ -628,6 +726,8 @@ def main() -> None:
         "periodic_evaluation": {
             "interval": args.eval_interval,
             "patience": args.eval_patience,
+            "min_survival_rate": args.min_survival_rate,
+            "min_locomotion_rate": args.min_locomotion_rate,
             "best_model_path": (
                 str(checkpoint_callback.best_model_out.with_suffix(".zip"))
                 if checkpoint_callback is not None

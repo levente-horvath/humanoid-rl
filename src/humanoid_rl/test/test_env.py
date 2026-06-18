@@ -514,6 +514,18 @@ def test_reset_randomization_can_be_updated_for_curriculum() -> None:
     env.close()
 
 
+def test_fixed_command_update_persists_across_resets() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+
+    env.set_fixed_command(linear_x=0.02, yaw_rate=-0.1)
+    _, info = env.reset(seed=0)
+
+    np.testing.assert_allclose(info["command"], np.array([0.02, -0.1]))
+    with pytest.raises(ValueError, match="fixed command"):
+        env.set_fixed_command(linear_x=np.inf, yaw_rate=0.0)
+    env.close()
+
+
 def test_gait_clock_advances_at_configured_period() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,

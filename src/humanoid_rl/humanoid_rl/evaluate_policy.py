@@ -134,6 +134,9 @@ def summarize_episodes(
     forward_distances = [float(episode.get("forward_distance", 0.0)) for episode in episodes]
     lateral_displacements = [float(episode.get("lateral_displacement", 0.0)) for episode in episodes]
     mean_forward_velocities = [float(episode.get("mean_forward_velocity", 0.0)) for episode in episodes]
+    second_half_forward_velocities = [
+        float(episode.get("second_half_forward_velocity", 0.0)) for episode in episodes
+    ]
     mean_velocity_tracking_errors = [
         abs(
             float(episode.get("mean_forward_velocity", 0.0))
@@ -211,6 +214,12 @@ def summarize_episodes(
         "mean_forward_velocity": float(np.mean(mean_forward_velocities)),
         "mean_surviving_forward_distance": survivor_mean(forward_distances),
         "mean_surviving_forward_velocity": survivor_mean(mean_forward_velocities),
+        "mean_second_half_forward_velocity": float(
+            np.mean(second_half_forward_velocities)
+        ),
+        "mean_surviving_second_half_forward_velocity": survivor_mean(
+            second_half_forward_velocities
+        ),
         "mean_surviving_velocity_tracking_error": survivor_mean(
             mean_velocity_tracking_errors
         ),
@@ -315,14 +324,17 @@ def evaluate_model_path(
         terminated = False
         truncated = False
         contact_history: list[tuple[float, float]] = []
+        velocity_history: list[float] = []
 
         while not terminated and not truncated:
             action, _ = model.predict(observation, deterministic=deterministic)
             observation, reward, terminated, truncated, info = env.step(action)
             total_reward += reward
             contact_history.append(tuple(info["foot_contacts"]))
+            velocity_history.append(float(env.data.qvel[0]))
 
         second_half_contacts = contact_history[len(contact_history) // 2 :]
+        second_half_velocities = velocity_history[len(velocity_history) // 2 :]
 
         episodes_data.append(
             {
@@ -340,6 +352,7 @@ def evaluate_model_path(
                 "forward_distance": info["forward_distance"],
                 "lateral_displacement": info["lateral_displacement"],
                 "mean_forward_velocity": info["mean_forward_velocity"],
+                "second_half_forward_velocity": float(np.mean(second_half_velocities)),
                 "mean_abs_velocity_error": info["mean_abs_velocity_error"],
                 "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
                 "disturbance_count": info["disturbance_count"],

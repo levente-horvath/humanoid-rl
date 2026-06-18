@@ -86,13 +86,16 @@ zero-residual reference uses a state-based startup hold and enters at the safer
 averages `0.0149 m/s`. It survives 3,000 clean steps, although speed decays to
 `0.0046 m/s` and support alternation disappears late in the rollout. On an
 untouched 100-seed randomized benchmark at `0.03 m/s`, PPO improves survival
-from 46% to 54% and complete task success from 8% to 11%, while preserving
-survivor distance near 9.2 cm. Robust `0.03 m/s` performance is therefore the
-active frontier before `0.06 m/s` tracking. PPO now uses scaled rewards,
+from 46% to 53%, locomotion from 82% to 86%, and complete task success from 8%
+to 13%, while increasing survivor distance from 9.2 to 9.5 cm. Robust
+`0.03 m/s` performance is therefore the active frontier before `0.06 m/s`
+tracking. PPO now uses scaled rewards,
 full-episode rollouts, a gait-cycle
 tracking state, explicit lateral-drift failure, and protected periodic
 checkpoints. A reset curriculum now closes the gap between the clean reference
 and ordinary noisy starts, with checkpoint evaluation on a disjoint seed range.
+Command speed ramps from `0.01` to `0.03 m/s`; survival and locomotion are hard
+checkpoint guardrails, followed by task success and survivor second-half speed.
 The policy observes gait-reference activation so it can distinguish startup
 recovery from active stepping. Gate 4
 also caps progress credit at commanded speed to reject ballistic reward

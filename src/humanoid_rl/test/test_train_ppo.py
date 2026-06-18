@@ -1,6 +1,6 @@
 import pytest
 
-from humanoid_rl.train_ppo import checkpoint_score, curriculum_progress
+from humanoid_rl.train_ppo import checkpoint_score, curriculum_progress, curriculum_value
 
 
 def _summary(**overrides: float) -> dict[str, object]:
@@ -56,6 +56,27 @@ def test_checkpoint_score_ignores_ballistic_velocity_from_falls() -> None:
     assert controlled > ballistic
 
 
+def test_checkpoint_score_requires_guardrails_before_task_optimization() -> None:
+    feasible = checkpoint_score(
+        _summary(
+            success_rate=0.5,
+            locomotion_success_rate=0.8,
+            task_success_rate=0.1,
+            mean_surviving_second_half_forward_velocity=0.01,
+        )
+    )
+    unsafe = checkpoint_score(
+        _summary(
+            success_rate=0.45,
+            locomotion_success_rate=1.0,
+            task_success_rate=0.5,
+            mean_surviving_second_half_forward_velocity=0.03,
+        )
+    )
+
+    assert feasible > unsafe
+
+
 @pytest.mark.parametrize(
     ("training_progress", "expected"),
     [(0.0, 0.0), (0.25, 0.5), (0.5, 1.0), (0.75, 1.0)],
@@ -64,3 +85,9 @@ def test_reset_curriculum_reaches_target_early(
     training_progress: float, expected: float
 ) -> None:
     assert curriculum_progress(training_progress, 0.5) == expected
+
+
+def test_command_curriculum_interpolates_then_holds_target() -> None:
+    assert curriculum_value(0.01, 0.03, 0.0, 0.5) == pytest.approx(0.01)
+    assert curriculum_value(0.01, 0.03, 0.25, 0.5) == pytest.approx(0.02)
+    assert curriculum_value(0.01, 0.03, 0.75, 0.5) == pytest.approx(0.03)

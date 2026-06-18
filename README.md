@@ -129,7 +129,12 @@ Run the guarded `0.03 m/s` robustness curriculum:
 ```bash
 ./scripts/run_phase3_ppo.sh \
   --command-x 0.03 \
+  --command-curriculum-start 0.01 \
+  --command-curriculum-fraction 0.5 \
   --reset-curriculum \
+  --reset-curriculum-fraction 0.5 \
+  --min-survival-rate 0.5 \
+  --min-locomotion-rate 0.8 \
   --eval-seed 10000 \
   --action-scale 0.10 \
   --reward-scale 0.01 \
@@ -162,6 +167,10 @@ the target distribution. Early-stopping patience starts only after that ramp is
 complete. Forward-progress reward is capped at commanded speed, and checkpoint
 tie-breaking uses survivor-conditioned velocity, so launch-and-fall
 trajectories cannot masquerade as progress.
+The command curriculum simultaneously advances from `0.01` to `0.03 m/s`.
+Checkpoints below the survival or locomotion guardrails are ranked only by
+those gates; once feasible, task success and survivor second-half velocity
+select the best model.
 
 ## Current Intent
 
@@ -186,9 +195,9 @@ decays to `0.0046 m/s` and late support alternation stops, so this remains a slo
 gait rather than solved walking.
 
 On an untouched 100-seed randomized benchmark at `0.03 m/s`, zero residual
-achieves 46% survival, 82% locomotion, and 8% complete task success. The learned
-checkpoint improves those to 54%, 83%, and 11% while preserving survivor
-distance near 9.2 cm. Robust `0.03 m/s` performance is therefore the active gate
-before resuming toward `0.06 m/s`. A checkpoint must survive,
+achieves 46% survival, 82% locomotion, and 8% complete task success. The
+command-curriculum checkpoint reaches 53%, 86%, and 13%, with 26% tracking
+success and 9.5 cm mean survivor distance. Robust `0.03 m/s` performance is
+therefore the active gate before resuming toward `0.06 m/s`. A checkpoint must survive,
 track episode mean velocity, and sustain support changes; standing still,
 rocking, shuffling, or briefly moving before a fall does not count.

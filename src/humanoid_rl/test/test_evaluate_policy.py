@@ -20,6 +20,7 @@ def test_summarize_episodes_aggregates_metrics() -> None:
             "forward_distance": 1.8,
             "lateral_displacement": 0.06,
             "mean_forward_velocity": 0.18,
+            "second_half_forward_velocity": 0.16,
             "mean_abs_velocity_error": 0.04,
             "mean_abs_yaw_rate_error": 0.03,
             "second_half_support_alternations": 2,
@@ -36,6 +37,7 @@ def test_summarize_episodes_aggregates_metrics() -> None:
             "forward_distance": 0.2,
             "lateral_displacement": 0.18,
             "mean_forward_velocity": 0.05,
+            "second_half_forward_velocity": 0.03,
             "mean_abs_velocity_error": 0.21,
             "mean_abs_yaw_rate_error": 0.24,
         },
@@ -65,6 +67,8 @@ def test_summarize_episodes_aggregates_metrics() -> None:
     assert summary["mean_forward_velocity"] == pytest.approx(0.115)
     assert summary["mean_surviving_forward_distance"] == pytest.approx(1.8)
     assert summary["mean_surviving_forward_velocity"] == pytest.approx(0.18)
+    assert summary["mean_second_half_forward_velocity"] == pytest.approx(0.095)
+    assert summary["mean_surviving_second_half_forward_velocity"] == pytest.approx(0.16)
     assert summary["mean_surviving_velocity_tracking_error"] == pytest.approx(0.02)
     assert summary["mean_surviving_support_alternations"] == 0.0
     assert summary["mean_velocity_tracking_error"] == pytest.approx(0.035)

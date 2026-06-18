@@ -682,6 +682,16 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "yaw_rate": yaw_rate_bounds,
         }
 
+    def set_fixed_command(self, *, linear_x: float, yaw_rate: float) -> None:
+        command = np.array([linear_x, yaw_rate], dtype=np.float64)
+        if not np.all(np.isfinite(command)):
+            raise ValueError("fixed command must be finite")
+        self.command[:] = command
+        self._reset_command_options = {
+            "sample_command": False,
+            "command": command.copy(),
+        }
+
     def set_disturbance_force_scale(self, force_scale: float) -> None:
         force_scale = float(force_scale)
         if force_scale < 0.0:
