@@ -95,10 +95,16 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         disturbance_force_scale: float = 0.0,
         disturbance_interval_steps: int = 0,
         disturbance_duration_steps: int = 1,
-        gait_period: float = 1.8,
+        gait_period: float = 1.75,
+        gait_forward_lean: float = 0.0,
+        gait_lateral_amplitude: float = -0.001,
+        gait_lateral_kp: float = 0.1,
+        gait_lateral_kd: float = 0.01,
+        gait_lateral_correction_limit: float = 0.05,
         gait_hip_amplitude: float = 0.0,
-        gait_knee_amplitude: float = 0.08,
+        gait_knee_amplitude: float = 0.09,
         gait_ankle_amplitude: float = 0.02,
+        gait_push_amplitude: float = -0.04,
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.25,
         action_scale: float = 0.25,
@@ -134,7 +140,15 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.gait_hip_amplitude = gait_hip_amplitude
         self.gait_knee_amplitude = gait_knee_amplitude
         self.gait_ankle_amplitude = gait_ankle_amplitude
+        self.gait_push_amplitude = gait_push_amplitude
         self.gait_arm_amplitude = gait_arm_amplitude
+        self.gait_forward_lean = gait_forward_lean
+        self.gait_lateral_amplitude = gait_lateral_amplitude
+        self.gait_lateral_kp = gait_lateral_kp
+        self.gait_lateral_kd = gait_lateral_kd
+        if gait_lateral_correction_limit < 0.0:
+            raise ValueError("gait_lateral_correction_limit must be non-negative")
+        self.gait_lateral_correction_limit = gait_lateral_correction_limit
         self.action_blend = action_blend
         self.action_scale = action_scale
         self.max_episode_steps = max_episode_steps
@@ -471,12 +485,27 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         right_swing = max(0.0, phase_sine)
         direction = np.sign(float(self.command[0]))
 
-        offsets[1] = self.gait_hip_amplitude * direction * phase_sine
-        offsets[6] = -self.gait_hip_amplitude * direction * phase_sine
+        lateral_correction = np.clip(
+            self.gait_lateral_kp * float(self.data.qpos[1])
+            + self.gait_lateral_kd * float(self.data.qvel[1]),
+            -self.gait_lateral_correction_limit,
+            self.gait_lateral_correction_limit,
+        )
+        lateral_offset = -self.gait_lateral_amplitude * phase_sine + lateral_correction
+        offsets[0] = lateral_offset
+        offsets[5] = lateral_offset
+        offsets[1] = direction * (
+            self.gait_forward_lean + self.gait_hip_amplitude * phase_sine
+        )
+        offsets[6] = direction * (
+            self.gait_forward_lean - self.gait_hip_amplitude * phase_sine
+        )
         offsets[2] = self.gait_knee_amplitude * left_swing
         offsets[7] = self.gait_knee_amplitude * right_swing
         offsets[3] = self.gait_ankle_amplitude * left_swing
         offsets[8] = self.gait_ankle_amplitude * right_swing
+        offsets[3] += self.gait_push_amplitude * right_swing
+        offsets[8] += self.gait_push_amplitude * left_swing
         offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
         offsets[12] = self.gait_arm_amplitude * direction * phase_sine
         return offsets

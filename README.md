@@ -130,9 +130,10 @@ Standing is now the regression baseline. The active experiment is one fixed
 linear velocity and a gait clock, and moving commands use a small alternating
 reference pose with PPO controlling the residual.
 
-The current conservative reference survives 1,000 steps and produces bilateral
-support transitions, but it is still a slow march with slight backward drift,
-not a forward walk. No walking checkpoint passes the controlled-command gate
-yet. A checkpoint must both survive the full horizon and remain within the
-command-relative tracking tolerance; standing still, rocking, or briefly
-moving before a fall does not count.
+The stabilized reference survives 1,000 steps with two support alternations,
+one late-horizon alternation, and low lateral drift. It is approximately
+stationary, so it is a stepping initializer rather than a forward walk. The
+best residual PPO policy remains upright and moves slightly forward, but keeps
+both feet planted and does not pass the controlled-command gate. A checkpoint
+must survive, track velocity, and sustain support changes; standing still,
+rocking, shuffling, or briefly moving before a fall does not count.

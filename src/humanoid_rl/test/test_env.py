@@ -444,8 +444,13 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
 def test_gait_reference_amplitudes_are_configurable() -> None:
     env = HumanoidStandEnv(
         gait_hip_amplitude=0.02,
+        gait_forward_lean=0.01,
+        gait_lateral_amplitude=0.015,
+        gait_lateral_kp=0.0,
+        gait_lateral_kd=0.0,
         gait_knee_amplitude=0.04,
         gait_ankle_amplitude=0.01,
+        gait_push_amplitude=-0.02,
         gait_arm_amplitude=0.0,
         max_episode_steps=2,
     )
@@ -454,9 +459,12 @@ def test_gait_reference_amplitudes_are_configurable() -> None:
 
     offsets = env._gait_reference_offsets()
 
-    assert offsets[1] == pytest.approx(0.02)
-    assert offsets[6] == pytest.approx(-0.02)
+    assert offsets[1] == pytest.approx(0.03)
+    assert offsets[6] == pytest.approx(-0.01)
+    assert offsets[0] == pytest.approx(-0.015)
+    assert offsets[5] == pytest.approx(-0.015)
     assert offsets[7] == pytest.approx(0.04)
+    assert offsets[3] == pytest.approx(-0.02)
     assert offsets[8] == pytest.approx(0.01)
     assert offsets[10] == 0.0
     assert offsets[12] == 0.0

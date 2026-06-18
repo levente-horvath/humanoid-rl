@@ -79,8 +79,10 @@ Exit criteria:
 
 Current status: the observation, gait clock, residual reference, and evaluator
 support this experiment. The zero-residual reference now survives 1,000 steps
-and changes support side, but does not yet track forward velocity. No trained
-checkpoint has passed Gate 4 yet.
+with low lateral drift and changes support side in both halves of the rollout,
+but does not yet track forward velocity. The best trained checkpoint survives
+and moves slightly forward without support alternation, so it has not passed
+Gate 4.
 
 Only after these gates pass should we reintroduce orchestration around longer
 runs or cross-simulator playback.

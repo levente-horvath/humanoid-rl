@@ -15,10 +15,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=1_000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--command-x", type=float, default=0.06)
-    parser.add_argument("--gait-period", type=float, default=1.8)
+    parser.add_argument("--gait-period", type=float, default=1.75)
+    parser.add_argument("--forward-lean", type=float, default=0.0)
+    parser.add_argument("--lateral-amplitude", type=float, default=-0.001)
+    parser.add_argument("--lateral-kp", type=float, default=0.1)
+    parser.add_argument("--lateral-kd", type=float, default=0.01)
     parser.add_argument("--hip-amplitude", type=float, default=0.0)
-    parser.add_argument("--knee-amplitude", type=float, default=0.08)
+    parser.add_argument("--knee-amplitude", type=float, default=0.09)
     parser.add_argument("--ankle-amplitude", type=float, default=0.02)
+    parser.add_argument("--push-amplitude", type=float, default=-0.04)
     parser.add_argument("--arm-amplitude", type=float, default=0.0)
     parser.add_argument("--summary-json", type=Path, default=None)
     return parser.parse_args()
@@ -46,9 +51,14 @@ def main() -> None:
         base_tilt_noise_scale=0.0,
         push_velocity_scale=0.0,
         gait_period=args.gait_period,
+        gait_forward_lean=args.forward_lean,
+        gait_lateral_amplitude=args.lateral_amplitude,
+        gait_lateral_kp=args.lateral_kp,
+        gait_lateral_kd=args.lateral_kd,
         gait_hip_amplitude=args.hip_amplitude,
         gait_knee_amplitude=args.knee_amplitude,
         gait_ankle_amplitude=args.ankle_amplitude,
+        gait_push_amplitude=args.push_amplitude,
         gait_arm_amplitude=args.arm_amplitude,
         max_episode_steps=args.steps,
     )
@@ -69,15 +79,20 @@ def main() -> None:
         max_foot_heights = np.maximum(max_foot_heights, info["foot_heights"])
 
     contact_counts = Counter(contacts)
+    second_half_contacts = contacts[len(contacts) // 2 :]
+    second_half_counts = Counter(second_half_contacts)
     payload = {
         "steps_executed": info["step_count"],
         "terminated": terminated,
         "truncated": truncated,
         "support_alternations": count_support_alternations(contacts),
+        "second_half_support_alternations": count_support_alternations(second_half_contacts),
         "single_support_steps": contact_counts[(1.0, 0.0)]
         + contact_counts[(0.0, 1.0)],
         "left_only_support_steps": contact_counts[(1.0, 0.0)],
         "right_only_support_steps": contact_counts[(0.0, 1.0)],
+        "second_half_single_support_steps": second_half_counts[(1.0, 0.0)]
+        + second_half_counts[(0.0, 1.0)],
         "max_foot_heights": max_foot_heights.tolist(),
         "forward_distance": info["forward_distance"],
         "lateral_displacement": info["lateral_displacement"],
@@ -86,9 +101,14 @@ def main() -> None:
         "reference": {
             "command_x": args.command_x,
             "gait_period": args.gait_period,
+            "forward_lean": args.forward_lean,
+            "lateral_amplitude": args.lateral_amplitude,
+            "lateral_kp": args.lateral_kp,
+            "lateral_kd": args.lateral_kd,
             "hip_amplitude": args.hip_amplitude,
             "knee_amplitude": args.knee_amplitude,
             "ankle_amplitude": args.ankle_amplitude,
+            "push_amplitude": args.push_amplitude,
             "arm_amplitude": args.arm_amplitude,
         },
     }

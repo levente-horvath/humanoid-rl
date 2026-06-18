@@ -64,6 +64,8 @@ def test_summarize_episodes_aggregates_metrics() -> None:
     assert summary["mean_abs_yaw_rate_error"] == pytest.approx(0.135)
     assert summary["mean_abs_command_x"] == pytest.approx(0.15)
     assert summary["mean_abs_command_yaw"] == pytest.approx(0.1)
+    assert summary["mean_support_alternations"] == 0.0
+    assert summary["mean_second_half_single_support_steps"] == 0.0
 
 
 def test_summarize_episodes_rejects_empty_input() -> None:

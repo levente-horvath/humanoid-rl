@@ -5,6 +5,8 @@ import warnings
 
 import numpy as np
 
+from humanoid_rl.evaluate_reference_gait import count_support_alternations
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -139,6 +141,14 @@ def summarize_episodes(
     ]
     mean_abs_command_x = [abs(float(episode.get("command", [0.0, 0.0])[0])) for episode in episodes]
     mean_abs_command_yaw = [abs(float(episode.get("command", [0.0, 0.0])[1])) for episode in episodes]
+    support_alternations = [int(episode.get("support_alternations", 0)) for episode in episodes]
+    second_half_support_alternations = [
+        int(episode.get("second_half_support_alternations", 0)) for episode in episodes
+    ]
+    single_support_steps = [int(episode.get("single_support_steps", 0)) for episode in episodes]
+    second_half_single_support_steps = [
+        int(episode.get("second_half_single_support_steps", 0)) for episode in episodes
+    ]
     tracking_successes = []
     for episode in episodes:
         command = episode.get("command", [0.0, 0.0])
@@ -178,6 +188,14 @@ def summarize_episodes(
         "mean_abs_yaw_rate_error": float(np.mean(mean_abs_yaw_rate_errors)),
         "mean_abs_command_x": float(np.mean(mean_abs_command_x)),
         "mean_abs_command_yaw": float(np.mean(mean_abs_command_yaw)),
+        "mean_support_alternations": float(np.mean(support_alternations)),
+        "mean_second_half_support_alternations": float(
+            np.mean(second_half_support_alternations)
+        ),
+        "mean_single_support_steps": float(np.mean(single_support_steps)),
+        "mean_second_half_single_support_steps": float(
+            np.mean(second_half_single_support_steps)
+        ),
         "episodes_data": episodes,
     }
 
@@ -264,11 +282,15 @@ def evaluate_model_path(
         total_reward = 0.0
         terminated = False
         truncated = False
+        contact_history: list[tuple[float, float]] = []
 
         while not terminated and not truncated:
             action, _ = model.predict(observation, deterministic=deterministic)
             observation, reward, terminated, truncated, info = env.step(action)
             total_reward += reward
+            contact_history.append(tuple(info["foot_contacts"]))
+
+        second_half_contacts = contact_history[len(contact_history) // 2 :]
 
         episodes_data.append(
             {
@@ -289,6 +311,17 @@ def evaluate_model_path(
                 "mean_abs_velocity_error": info["mean_abs_velocity_error"],
                 "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
                 "disturbance_count": info["disturbance_count"],
+                "support_alternations": count_support_alternations(contact_history),
+                "second_half_support_alternations": count_support_alternations(
+                    second_half_contacts
+                ),
+                "single_support_steps": sum(
+                    contact in ((1.0, 0.0), (0.0, 1.0)) for contact in contact_history
+                ),
+                "second_half_single_support_steps": sum(
+                    contact in ((1.0, 0.0), (0.0, 1.0))
+                    for contact in second_half_contacts
+                ),
             }
         )
         env.close()
