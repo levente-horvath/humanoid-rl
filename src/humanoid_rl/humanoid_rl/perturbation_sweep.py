@@ -34,7 +34,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
         "--action-mode",
-        choices=("joint", "structured"),
+        choices=("joint", "structured", "recovery"),
         default="joint",
     )
     parser.add_argument("--action-scale", type=float, default=0.25)

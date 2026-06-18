@@ -40,6 +40,13 @@ def test_reset_returns_observation_matching_space() -> None:
     env.close()
 
 
+def test_render_rate_matches_simulation_step() -> None:
+    env = HumanoidStandEnv(frame_skip=5, max_episode_steps=2)
+
+    assert env.metadata["render_fps"] == 100
+    env.close()
+
+
 def test_reset_with_same_seed_is_deterministic() -> None:
     env = HumanoidStandEnv(reset_noise_scale=0.02, max_episode_steps=10)
 
@@ -231,6 +238,52 @@ def test_structured_action_mode_uses_six_residual_coordinates() -> None:
     assert env.action_space.shape == (6,)
     with pytest.raises(ValueError, match="action_mode"):
         HumanoidStandEnv(action_mode="unsupported")
+    env.close()
+
+
+def test_recovery_action_mode_adds_independent_lateral_foot_trims() -> None:
+    env = HumanoidStandEnv(
+        action_mode="recovery",
+        action_scale=0.1,
+        action_blend=0.0,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+    env._update_gait_startup()
+    reference = STAND_POSITIONS + env._gait_reference_offsets()
+    action = np.zeros(env.action_space.shape)
+    action[4] = 1.0
+
+    env.step(action)
+
+    assert env.action_space.shape == (8,)
+    np.testing.assert_allclose(
+        env.data.ctrl[[0, 4]] - reference[[0, 4]],
+        np.array([0.012, -0.012]),
+    )
+    np.testing.assert_allclose(env.data.ctrl[[5, 9]], reference[[5, 9]])
+    env.close()
+
+
+def test_zero_recovery_action_reproduces_gait_reference() -> None:
+    env = HumanoidStandEnv(
+        action_mode="recovery",
+        action_blend=0.0,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+    env._update_gait_startup()
+    reference = STAND_POSITIONS + env._gait_reference_offsets()
+
+    env.step(np.zeros(env.action_space.shape))
+
+    np.testing.assert_allclose(env.data.ctrl, reference)
     env.close()
 
 
@@ -457,6 +510,32 @@ def test_timed_disturbance_is_seed_deterministic() -> None:
     env.close()
 
 
+def test_disturbance_start_step_can_schedule_one_recovery_pulse() -> None:
+    env = HumanoidStandEnv(
+        disturbance_force_scale=15.0,
+        disturbance_start_step=2,
+        disturbance_interval_steps=0,
+        disturbance_duration_steps=1,
+        max_episode_steps=4,
+    )
+    env.reset(seed=9)
+
+    disturbance_counts = []
+    applied_forces = []
+    for _ in range(4):
+        _, _, _, _, info = env.step(np.zeros(env.action_space.shape))
+        disturbance_counts.append(info["disturbance_count"])
+        applied_forces.append(np.linalg.norm(info["applied_disturbance_force"]))
+
+    assert disturbance_counts == [0, 1, 1, 1]
+    assert applied_forces[0] == 0.0
+    assert applied_forces[1] > 0.0
+    assert applied_forces[2:] == [0.0, 0.0]
+    with pytest.raises(ValueError, match="disturbance_start_step"):
+        HumanoidStandEnv(disturbance_start_step=0)
+    env.close()
+
+
 def test_disturbance_force_scale_can_be_updated_for_training_curriculum() -> None:
     env = HumanoidStandEnv(disturbance_force_scale=0.0, max_episode_steps=2)
 
@@ -618,6 +697,24 @@ def test_reward_scale_changes_return_without_hiding_reward_terms() -> None:
     env.close()
 
 
+def test_recovery_progress_rewards_reducing_balance_error() -> None:
+    env = HumanoidStandEnv(recovery_progress_weight=2.0, max_episode_steps=2)
+    env.reset(seed=0)
+    action = np.zeros(env.action_space.shape)
+
+    env._previous_recovery_error = env._recovery_error() + 0.005
+    improving = env._reward_terms(action).recovery_progress
+    env._previous_recovery_error = env._recovery_error() - 0.005
+    worsening = env._reward_terms(action).recovery_progress
+
+    expected = 2.0 * np.tanh(0.005 / 0.05)
+    assert improving == pytest.approx(expected)
+    assert worsening == pytest.approx(-expected)
+    with pytest.raises(ValueError, match="recovery_progress_weight"):
+        HumanoidStandEnv(recovery_progress_weight=-0.1)
+    env.close()
+
+
 def test_large_lateral_drift_terminates_and_is_penalized() -> None:
     env = HumanoidStandEnv(max_episode_steps=2)
     env.reset(seed=0)
@@ -678,6 +775,17 @@ def test_sagittal_action_ratio_can_be_updated_for_curriculum() -> None:
     env.close()
 
 
+def test_action_scale_can_be_updated_for_curriculum() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+
+    env.set_action_scale(0.1)
+
+    assert env.action_scale == 0.1
+    with pytest.raises(ValueError, match="action scale"):
+        env.set_action_scale(1.1)
+    env.close()
+
+
 def test_gait_clock_advances_at_configured_period() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,
@@ -728,7 +836,7 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
 
 
 def test_low_speed_command_uses_full_stable_gait_reference() -> None:
-    env = HumanoidStandEnv(max_episode_steps=2)
+    env = HumanoidStandEnv(gait_forward_velocity_kp=0.0, max_episode_steps=2)
     env.reset(seed=0, options={"command": np.array([0.01, 0.0])})
     env._gait_phase = np.pi / 2.0
     env._gait_engagement_step = 0
@@ -787,6 +895,7 @@ def test_foot_space_gait_parameters_are_configurable() -> None:
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
         gait_forward_lean=0.0,
+        gait_forward_velocity_kp=0.0,
         gait_arm_amplitude=0.0,
         max_episode_steps=2,
     )
@@ -834,6 +943,8 @@ def test_foot_space_gait_rejects_negative_step_dimensions() -> None:
         HumanoidStandEnv(gait_stance_roll=-0.01)
     with pytest.raises(ValueError, match="gait reference amplitudes"):
         HumanoidStandEnv(gait_forward_lean=-0.01)
+    with pytest.raises(ValueError, match="gait reference amplitudes"):
+        HumanoidStandEnv(gait_forward_velocity_kp=-0.01)
 
 
 def test_forward_lean_reverses_with_command_direction() -> None:
@@ -845,6 +956,7 @@ def test_forward_lean_reverses_with_command_direction() -> None:
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
         gait_forward_lean=0.01,
+        gait_forward_velocity_kp=0.0,
         max_episode_steps=2,
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
@@ -857,6 +969,37 @@ def test_forward_lean_reverses_with_command_direction() -> None:
     np.testing.assert_allclose(forward_offsets[[1, 6]], np.full(2, 0.01))
     np.testing.assert_allclose(forward_offsets[[3, 8]], np.full(2, -0.01))
     np.testing.assert_allclose(reverse_offsets, -forward_offsets, atol=1e-12)
+    env.close()
+
+
+def test_forward_lean_feedback_reduces_lean_at_target_velocity() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        gait_step_length=0.0,
+        gait_step_height=0.0,
+        gait_stance_roll=0.0,
+        gait_lateral_amplitude=0.0,
+        gait_lateral_kp=0.0,
+        gait_lateral_kd=0.0,
+        gait_forward_lean=0.005,
+        gait_forward_velocity_kp=0.5,
+        gait_forward_lean_limit=0.03,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+    env._update_gait_startup()
+    stopped_offsets = env._gait_reference_offsets()
+    env._filtered_forward_velocity = 0.03
+    tracking_offsets = env._gait_reference_offsets()
+
+    assert stopped_offsets[1] == pytest.approx(0.02)
+    assert tracking_offsets[1] == pytest.approx(0.005)
     env.close()
 
 

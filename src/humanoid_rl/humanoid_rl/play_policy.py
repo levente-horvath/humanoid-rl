@@ -48,11 +48,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--base-tilt-noise-scale", type=float, default=None)
     parser.add_argument("--push-velocity-scale", type=float, default=None)
     parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument("--disturbance-start-step", type=int, default=None)
     parser.add_argument("--disturbance-interval-steps", type=int, default=0)
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
         "--action-mode",
-        choices=("joint", "structured"),
+        choices=("joint", "structured", "recovery"),
         default="joint",
     )
     parser.add_argument(
@@ -100,6 +101,7 @@ def main() -> None:
         "action_scale": args.action_scale,
         "sagittal_action_ratio": args.sagittal_action_ratio,
         "disturbance_force_scale": args.disturbance_force_scale,
+        "disturbance_start_step": args.disturbance_start_step,
         "disturbance_interval_steps": args.disturbance_interval_steps,
         "disturbance_duration_steps": args.disturbance_duration_steps,
     }

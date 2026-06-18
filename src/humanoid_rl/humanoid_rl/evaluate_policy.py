@@ -78,11 +78,12 @@ def parse_args() -> argparse.Namespace:
         help="Override initial push velocity scale.",
     )
     parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument("--disturbance-start-step", type=int, default=None)
     parser.add_argument("--disturbance-interval-steps", type=int, default=0)
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
         "--action-mode",
-        choices=("joint", "structured"),
+        choices=("joint", "structured", "recovery"),
         default="joint",
     )
     parser.add_argument(
@@ -273,6 +274,7 @@ def evaluate_model_path(
     base_tilt_noise_scale: float | None = None,
     push_velocity_scale: float | None = None,
     disturbance_force_scale: float = 0.0,
+    disturbance_start_step: int | None = None,
     disturbance_interval_steps: int = 0,
     disturbance_duration_steps: int = 1,
 ) -> dict[str, object]:
@@ -307,6 +309,7 @@ def evaluate_model_path(
             "action_scale": action_scale,
             "sagittal_action_ratio": sagittal_action_ratio,
             "disturbance_force_scale": disturbance_force_scale,
+            "disturbance_start_step": disturbance_start_step,
             "disturbance_interval_steps": disturbance_interval_steps,
             "disturbance_duration_steps": disturbance_duration_steps,
         }
@@ -400,6 +403,7 @@ def evaluate_model_path(
     summary["action_mode"] = action_mode
     summary["disturbance"] = {
         "force_scale": disturbance_force_scale,
+        "start_step": disturbance_start_step,
         "interval_steps": disturbance_interval_steps,
         "duration_steps": disturbance_duration_steps,
     }
@@ -432,6 +436,7 @@ def main() -> None:
             base_tilt_noise_scale=args.base_tilt_noise_scale,
             push_velocity_scale=args.push_velocity_scale,
             disturbance_force_scale=args.disturbance_force_scale,
+            disturbance_start_step=args.disturbance_start_step,
             disturbance_interval_steps=args.disturbance_interval_steps,
             disturbance_duration_steps=args.disturbance_duration_steps,
             max_steps=args.max_steps,

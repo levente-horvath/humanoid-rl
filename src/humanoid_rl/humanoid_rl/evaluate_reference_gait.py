@@ -14,16 +14,18 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--steps", type=int, default=1_000)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--command-x", type=float, default=0.06)
-    parser.add_argument("--gait-period", type=float, default=0.65)
-    parser.add_argument("--step-length", type=float, default=0.05)
-    parser.add_argument("--step-height", type=float, default=0.0216)
+    parser.add_argument("--command-x", type=float, default=0.03)
+    parser.add_argument("--gait-period", type=float, default=0.75)
+    parser.add_argument("--step-length", type=float, default=0.08)
+    parser.add_argument("--step-height", type=float, default=0.025)
     parser.add_argument("--stance-roll", type=float, default=0.01)
     parser.add_argument("--lateral-amplitude", type=float, default=0.0294)
     parser.add_argument("--lateral-kp", type=float, default=0.688)
     parser.add_argument("--lateral-kd", type=float, default=0.0196)
     parser.add_argument("--lateral-correction-limit", type=float, default=0.0684)
-    parser.add_argument("--forward-lean", type=float, default=0.0085)
+    parser.add_argument("--forward-lean", type=float, default=0.01)
+    parser.add_argument("--forward-velocity-kp", type=float, default=0.05)
+    parser.add_argument("--forward-lean-limit", type=float, default=0.03)
     parser.add_argument("--startup-steps", type=int, default=25)
     parser.add_argument("--startup-max-steps", type=int, default=200)
     parser.add_argument("--startup-ramp-steps", type=int, default=5)
@@ -64,6 +66,8 @@ def main() -> None:
         gait_lateral_kd=args.lateral_kd,
         gait_lateral_correction_limit=args.lateral_correction_limit,
         gait_forward_lean=args.forward_lean,
+        gait_forward_velocity_kp=args.forward_velocity_kp,
+        gait_forward_lean_limit=args.forward_lean_limit,
         gait_startup_steps=args.startup_steps,
         gait_startup_max_steps=args.startup_max_steps,
         gait_startup_ramp_steps=args.startup_ramp_steps,

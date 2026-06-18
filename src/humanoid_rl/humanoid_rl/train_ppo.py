@@ -140,15 +140,27 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--action-mode",
-        choices=("joint", "structured"),
+        choices=("joint", "structured", "recovery"),
         default="joint",
-        help="Use direct joint residuals or six structured gait residuals.",
+        help="Use joint, six-coordinate structured, or eight-coordinate recovery residuals.",
     )
     parser.add_argument(
         "--action-scale",
         type=float,
         default=0.25,
         help="Scale applied to policy actions before converting them to joint targets.",
+    )
+    parser.add_argument(
+        "--action-scale-curriculum-start",
+        type=float,
+        default=None,
+        help="Ramp residual authority from this scale to --action-scale.",
+    )
+    parser.add_argument(
+        "--action-scale-curriculum-fraction",
+        type=float,
+        default=0.5,
+        help="Fraction of training used to reach full residual authority.",
     )
     parser.add_argument(
         "--sagittal-action-ratio",
@@ -174,7 +186,19 @@ def parse_args() -> argparse.Namespace:
         default=0.1,
         help="Scale rewards returned to PPO while retaining unscaled reward terms in info.",
     )
+    parser.add_argument(
+        "--recovery-progress-weight",
+        type=float,
+        default=0.0,
+        help="Reward signed per-second reduction in lateral and tilt recovery error.",
+    )
     parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
+    parser.add_argument(
+        "--disturbance-start-step",
+        type=int,
+        default=None,
+        help="First 1-indexed disturbance step; with interval 0 this creates one pulse.",
+    )
     parser.add_argument(
         "--disturbance-curriculum-start",
         type=float,
@@ -183,6 +207,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--disturbance-interval-steps", type=int, default=0)
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
+    parser.add_argument(
+        "--training-episode-steps",
+        type=int,
+        default=1_000,
+        help="Training horizon; shorten it to oversample post-disturbance recovery.",
+    )
     parser.add_argument(
         "--resume-from",
         type=Path,
@@ -284,7 +314,10 @@ def _make_env(
     action_scale: float,
     sagittal_action_ratio: float,
     reward_scale: float,
+    recovery_progress_weight: float,
+    max_episode_steps: int,
     disturbance_force_scale: float,
+    disturbance_start_step: int | None,
     disturbance_interval_steps: int,
     disturbance_duration_steps: int,
 ) -> HumanoidStandEnv:
@@ -293,7 +326,10 @@ def _make_env(
         "action_scale": action_scale,
         "sagittal_action_ratio": sagittal_action_ratio,
         "reward_scale": reward_scale,
+        "recovery_progress_weight": recovery_progress_weight,
+        "max_episode_steps": max_episode_steps,
         "disturbance_force_scale": disturbance_force_scale,
+        "disturbance_start_step": disturbance_start_step,
         "disturbance_interval_steps": disturbance_interval_steps,
         "disturbance_duration_steps": disturbance_duration_steps,
     }
@@ -325,11 +361,13 @@ def _evaluate_model(
     action_scale: float,
     sagittal_action_ratio: float,
     reward_scale: float,
+    recovery_progress_weight: float,
     max_steps: int,
     episodes: int,
     seed: int,
     model_path: Path,
     disturbance_force_scale: float,
+    disturbance_start_step: int | None,
     disturbance_interval_steps: int,
     disturbance_duration_steps: int,
 ) -> dict[str, object]:
@@ -341,7 +379,9 @@ def _evaluate_model(
             "action_scale": action_scale,
             "sagittal_action_ratio": sagittal_action_ratio,
             "reward_scale": reward_scale,
+            "recovery_progress_weight": recovery_progress_weight,
             "disturbance_force_scale": disturbance_force_scale,
+            "disturbance_start_step": disturbance_start_step,
             "disturbance_interval_steps": disturbance_interval_steps,
             "disturbance_duration_steps": disturbance_duration_steps,
         }
@@ -434,6 +474,17 @@ def main() -> None:
     args = parse_args()
     if args.reward_scale <= 0.0:
         raise SystemExit("--reward-scale must be positive")
+    if args.recovery_progress_weight < 0.0:
+        raise SystemExit("--recovery-progress-weight must be non-negative")
+    if not 0.0 <= args.action_scale <= 1.0:
+        raise SystemExit("--action-scale must be in [0, 1]")
+    if not 0.0 < args.action_scale_curriculum_fraction <= 1.0:
+        raise SystemExit("--action-scale-curriculum-fraction must be in (0, 1]")
+    if args.action_scale_curriculum_start is not None:
+        if not 0.0 <= args.action_scale_curriculum_start <= args.action_scale:
+            raise SystemExit(
+                "--action-scale-curriculum-start must be in [0, target scale]"
+            )
     if not 0.0 <= args.sagittal_action_ratio <= 1.0:
         raise SystemExit("--sagittal-action-ratio must be in [0, 1]")
     if not 0.0 < args.sagittal_action_curriculum_fraction <= 1.0:
@@ -466,6 +517,15 @@ def main() -> None:
         raise SystemExit("--eval-interval and --eval-patience must be non-negative")
     if args.checkpoint_eval_episodes <= 0:
         raise SystemExit("--checkpoint-eval-episodes must be positive")
+    if args.training_episode_steps < 2:
+        raise SystemExit("--training-episode-steps must be at least 2")
+    if args.disturbance_start_step is not None:
+        if args.disturbance_start_step < 1:
+            raise SystemExit("--disturbance-start-step must be at least 1")
+        if args.disturbance_start_step >= args.training_episode_steps:
+            raise SystemExit(
+                "--disturbance-start-step must precede --training-episode-steps"
+            )
     if args.ppo_rollout_steps < 64:
         raise SystemExit("--ppo-rollout-steps must be at least 64")
     if args.disturbance_curriculum_start is not None:
@@ -530,6 +590,18 @@ def main() -> None:
             self.training_env.env_method("set_sagittal_action_ratio", ratio)
             return True
 
+    class LinearActionScaleCurriculum(BaseCallback):
+        def _on_step(self) -> bool:
+            progress = 1.0 - self.model._current_progress_remaining
+            scale = curriculum_value(
+                args.action_scale_curriculum_start,
+                args.action_scale,
+                progress,
+                args.action_scale_curriculum_fraction,
+            )
+            self.training_env.env_method("set_action_scale", scale)
+            return True
+
     class WalkingCheckpointCallback(BaseCallback):
         def __init__(self) -> None:
             super().__init__()
@@ -553,11 +625,13 @@ def main() -> None:
                 action_scale=args.action_scale,
                 sagittal_action_ratio=args.sagittal_action_ratio,
                 reward_scale=args.reward_scale,
+                recovery_progress_weight=args.recovery_progress_weight,
                 max_steps=1_000,
                 episodes=args.checkpoint_eval_episodes,
                 seed=args.eval_seed,
                 model_path=self.best_model_out,
                 disturbance_force_scale=args.disturbance_force_scale,
+                disturbance_start_step=args.disturbance_start_step,
                 disturbance_interval_steps=args.disturbance_interval_steps,
                 disturbance_duration_steps=args.disturbance_duration_steps,
             )
@@ -592,10 +666,15 @@ def main() -> None:
                     args.sagittal_action_curriculum_start is None
                     or training_progress >= args.sagittal_action_curriculum_fraction
                 )
+                action_scale_curriculum_complete = (
+                    args.action_scale_curriculum_start is None
+                    or training_progress >= args.action_scale_curriculum_fraction
+                )
                 if (
                     reset_curriculum_complete
                     and command_curriculum_complete
                     and authority_curriculum_complete
+                    and action_scale_curriculum_complete
                 ):
                     self.evaluations_without_improvement += 1
                 else:
@@ -640,14 +719,21 @@ def main() -> None:
             sample_command=args.sample_command,
             clean_reset=args.clean_reset or args.reset_curriculum,
             action_mode=args.action_mode,
-            action_scale=args.action_scale,
+            action_scale=(
+                args.action_scale_curriculum_start
+                if args.action_scale_curriculum_start is not None
+                else args.action_scale
+            ),
             sagittal_action_ratio=(
                 args.sagittal_action_curriculum_start
                 if args.sagittal_action_curriculum_start is not None
                 else args.sagittal_action_ratio
             ),
             reward_scale=args.reward_scale,
+            recovery_progress_weight=args.recovery_progress_weight,
+            max_episode_steps=args.training_episode_steps,
             disturbance_force_scale=training_force_scale,
+            disturbance_start_step=args.disturbance_start_step,
             disturbance_interval_steps=args.disturbance_interval_steps,
             disturbance_duration_steps=args.disturbance_duration_steps,
         )
@@ -692,6 +778,8 @@ def main() -> None:
         callbacks.append(LinearCommandCurriculum())
     if args.sagittal_action_curriculum_start is not None:
         callbacks.append(LinearSagittalAuthorityCurriculum())
+    if args.action_scale_curriculum_start is not None:
+        callbacks.append(LinearActionScaleCurriculum())
     if args.disturbance_curriculum_start is not None:
         callbacks.append(
             LinearDisturbanceCurriculum(
@@ -723,7 +811,10 @@ def main() -> None:
         action_scale=args.action_scale,
         sagittal_action_ratio=args.sagittal_action_ratio,
         reward_scale=args.reward_scale,
+        recovery_progress_weight=args.recovery_progress_weight,
+        max_episode_steps=args.rollout_steps,
         disturbance_force_scale=args.disturbance_force_scale,
+        disturbance_start_step=args.disturbance_start_step,
         disturbance_interval_steps=args.disturbance_interval_steps,
         disturbance_duration_steps=args.disturbance_duration_steps,
     )
@@ -749,11 +840,13 @@ def main() -> None:
         action_scale=args.action_scale,
         sagittal_action_ratio=args.sagittal_action_ratio,
         reward_scale=args.reward_scale,
+        recovery_progress_weight=args.recovery_progress_weight,
         max_steps=1_000,
         episodes=args.eval_episodes,
         seed=args.eval_seed,
         model_path=args.model_out,
         disturbance_force_scale=args.disturbance_force_scale,
+        disturbance_start_step=args.disturbance_start_step,
         disturbance_interval_steps=args.disturbance_interval_steps,
         disturbance_duration_steps=args.disturbance_duration_steps,
     )
@@ -786,6 +879,11 @@ def main() -> None:
             "fraction": args.command_curriculum_fraction,
         },
         "action_scale": args.action_scale,
+        "action_scale_curriculum": {
+            "start": args.action_scale_curriculum_start,
+            "target": args.action_scale,
+            "fraction": args.action_scale_curriculum_fraction,
+        },
         "action_mode": args.action_mode,
         "sagittal_action_ratio": args.sagittal_action_ratio,
         "sagittal_action_curriculum": {
@@ -794,6 +892,8 @@ def main() -> None:
             "fraction": args.sagittal_action_curriculum_fraction,
         },
         "reward_scale": args.reward_scale,
+        "recovery_progress_weight": args.recovery_progress_weight,
+        "training_episode_steps": args.training_episode_steps,
         "log_std_init": args.log_std_init,
         "learning_rate": args.learning_rate,
         "gamma": args.gamma,
@@ -821,6 +921,7 @@ def main() -> None:
         },
         "disturbance": {
             "force_scale": args.disturbance_force_scale,
+            "start_step": args.disturbance_start_step,
             "curriculum_start": args.disturbance_curriculum_start,
             "interval_steps": args.disturbance_interval_steps,
             "duration_steps": args.disturbance_duration_steps,

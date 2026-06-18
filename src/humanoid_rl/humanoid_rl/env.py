@@ -44,11 +44,14 @@ COMMAND_VELOCITY_FILTER_TIME_CONSTANT = 2.0
 MIN_LINEAR_TRACKING_SCALE = 0.01
 MIN_YAW_TRACKING_SCALE = 0.1
 FORWARD_PROGRESS_WEIGHT = 3.0
+RECOVERY_PROGRESS_SCALE = 0.05
 RESET_POSE = STAND_POSITIONS.copy()
 STRUCTURED_ACTION_DIM = 6
+RECOVERY_ACTION_DIM = 8
 STRUCTURED_FOOT_X_SCALE = 0.05
 STRUCTURED_LEG_EXTENSION_SCALE = 0.025
 STRUCTURED_LATERAL_SCALE = 0.05
+RECOVERY_LATERAL_FOOT_SCALE = 0.12
 STRUCTURED_LEAN_SCALE = 0.03
 
 
@@ -59,6 +62,7 @@ class RewardTerms:
     height: float
     command_tracking: float
     stability: float
+    recovery_progress: float
     forward_progress: float
     gait_balance: float
     pose_regularization: float
@@ -74,6 +78,7 @@ class RewardTerms:
             "height": self.height,
             "command_tracking": self.command_tracking,
             "stability": self.stability,
+            "recovery_progress": self.recovery_progress,
             "forward_progress": self.forward_progress,
             "gait_balance": self.gait_balance,
             "pose_regularization": self.pose_regularization,
@@ -91,6 +96,7 @@ class RewardTerms:
             + self.height
             + self.command_tracking
             + self.stability
+            + self.recovery_progress
             + self.forward_progress
             + self.gait_balance
             + self.pose_regularization
@@ -102,7 +108,7 @@ class RewardTerms:
 
 
 class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
-    metadata = {"render_modes": ["human"], "render_fps": 50}
+    metadata = {"render_modes": ["human"], "render_fps": 100}
 
     def __init__(
         self,
@@ -112,17 +118,20 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_tilt_noise_scale: float = 0.08,
         push_velocity_scale: float = 0.08,
         disturbance_force_scale: float = 0.0,
+        disturbance_start_step: int | None = None,
         disturbance_interval_steps: int = 0,
         disturbance_duration_steps: int = 1,
-        gait_period: float = 0.65,
-        gait_step_length: float = 0.05,
-        gait_step_height: float = 0.0216,
+        gait_period: float = 0.75,
+        gait_step_length: float = 0.08,
+        gait_step_height: float = 0.025,
         gait_stance_roll: float = 0.01,
         gait_lateral_amplitude: float = 0.0294,
         gait_lateral_kp: float = 0.688,
         gait_lateral_kd: float = 0.0196,
         gait_lateral_correction_limit: float = 0.0684,
-        gait_forward_lean: float = 0.0085,
+        gait_forward_lean: float = 0.01,
+        gait_forward_velocity_kp: float = 0.05,
+        gait_forward_lean_limit: float = 0.03,
         gait_startup_steps: int = 25,
         gait_startup_max_steps: int = 200,
         gait_startup_ramp_steps: int = 5,
@@ -133,6 +142,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         action_scale: float = 0.25,
         sagittal_action_ratio: float = 1.0,
         reward_scale: float = 1.0,
+        recovery_progress_weight: float = 0.0,
         max_episode_steps: int = 1_000,
         render_mode: str | None = None,
     ) -> None:
@@ -146,9 +156,12 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             raise ValueError("disturbance_force_scale must be non-negative")
         if disturbance_interval_steps < 0:
             raise ValueError("disturbance_interval_steps must be non-negative")
+        if disturbance_start_step is not None and disturbance_start_step < 1:
+            raise ValueError("disturbance_start_step must be at least 1")
         if disturbance_duration_steps < 1:
             raise ValueError("disturbance_duration_steps must be at least 1")
         self.disturbance_force_scale = disturbance_force_scale
+        self.disturbance_start_step = disturbance_start_step
         self.disturbance_interval_steps = disturbance_interval_steps
         self.disturbance_duration_steps = disturbance_duration_steps
         if gait_period <= 0.0:
@@ -159,6 +172,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "gait_step_height": gait_step_height,
             "gait_stance_roll": gait_stance_roll,
             "gait_forward_lean": gait_forward_lean,
+            "gait_forward_velocity_kp": gait_forward_velocity_kp,
+            "gait_forward_lean_limit": gait_forward_lean_limit,
             "gait_arm_amplitude": gait_arm_amplitude,
         }
         if any(value < 0.0 for value in gait_amplitudes.values()):
@@ -167,6 +182,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.gait_step_height = gait_step_height
         self.gait_stance_roll = gait_stance_roll
         self.gait_forward_lean = gait_forward_lean
+        self.gait_forward_velocity_kp = gait_forward_velocity_kp
+        self.gait_forward_lean_limit = gait_forward_lean_limit
         if gait_startup_steps < 0:
             raise ValueError("gait_startup_steps must be non-negative")
         if gait_startup_max_steps < gait_startup_steps:
@@ -187,8 +204,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             raise ValueError("gait_lateral_correction_limit must be non-negative")
         self.gait_lateral_correction_limit = gait_lateral_correction_limit
         self.action_blend = action_blend
-        if action_mode not in {"joint", "structured"}:
-            raise ValueError("action_mode must be 'joint' or 'structured'")
+        if action_mode not in {"joint", "structured", "recovery"}:
+            raise ValueError("action_mode must be 'joint', 'structured', or 'recovery'")
         self.action_mode = action_mode
         self.action_scale = action_scale
         if not 0.0 <= sagittal_action_ratio <= 1.0:
@@ -197,11 +214,18 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         if reward_scale <= 0.0:
             raise ValueError("reward_scale must be positive")
         self.reward_scale = reward_scale
+        if recovery_progress_weight < 0.0:
+            raise ValueError("recovery_progress_weight must be non-negative")
+        self.recovery_progress_weight = recovery_progress_weight
         self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
         model_path = _resolve_model_path()
         self.model = mujoco.MjModel.from_xml_path(str(model_path))
+        self.metadata = {
+            **type(self).metadata,
+            "render_fps": round(1.0 / (self.model.opt.timestep * self.frame_skip)),
+        }
         self.data = mujoco.MjData(self.model)
         self.base_body_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
         self.floor_geom_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
@@ -213,9 +237,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         )
 
         self.joint_count = self.model.nu
-        action_dim = (
-            self.joint_count if self.action_mode == "joint" else STRUCTURED_ACTION_DIM
-        )
+        action_dim = {
+            "joint": self.joint_count,
+            "structured": STRUCTURED_ACTION_DIM,
+            "recovery": RECOVERY_ACTION_DIM,
+        }[self.action_mode]
         self.action_space = spaces.Box(
             low=-1.0,
             high=1.0,
@@ -242,6 +268,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._episode_abs_yaw_rate_error_sum = 0.0
         self._episode_forward_velocity_sum = 0.0
         self._filtered_forward_velocity = 0.0
+        self._previous_recovery_error = 0.0
         self._disturbance_steps_remaining = 0
         self._disturbance_count = 0
         self._active_disturbance_force = np.zeros(3, dtype=np.float64)
@@ -285,6 +312,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._episode_abs_yaw_rate_error_sum = 0.0
         self._episode_forward_velocity_sum = 0.0
         self._filtered_forward_velocity = 0.0
+        self._previous_recovery_error = self._recovery_error()
         self._disturbance_steps_remaining = 0
         self._disturbance_count = 0
         self._active_disturbance_force.fill(0.0)
@@ -329,6 +357,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._episode_abs_yaw_rate_error_sum += abs(yaw_rate - float(self.command[1]))
         self._episode_forward_velocity_sum += linear_x_velocity
         self._previous_action = clipped_action.copy()
+        self._previous_recovery_error = self._recovery_error()
 
         torso_height = float(self.data.qpos[2])
         upright_cosine = float(self._torso_up()[2])
@@ -353,7 +382,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
     def _action_targets(self, action: np.ndarray) -> np.ndarray:
         effective_action = action * float(np.clip(self.action_scale, 0.0, 1.0))
         reference_offsets = self._gait_reference_offsets()
-        if self.action_mode == "structured":
+        if self.action_mode in {"structured", "recovery"}:
             return (
                 RESET_POSE
                 + reference_offsets
@@ -442,6 +471,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "lateral_displacement": float(abs(xy_offset[1])),
             "mean_forward_velocity": float(mean_forward_velocity),
             "filtered_forward_velocity": float(self._filtered_forward_velocity),
+            "recovery_error": self._recovery_error(),
             "mean_abs_velocity_error": float(mean_abs_velocity_error),
             "mean_abs_yaw_rate_error": float(mean_abs_yaw_rate_error),
             "disturbance_count": self._disturbance_count,
@@ -454,11 +484,22 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._applied_disturbance_force.fill(0.0)
 
         next_step = self._step_count + 1
+        if self.disturbance_start_step is None:
+            disturbance_due = (
+                self.disturbance_interval_steps > 0
+                and next_step % self.disturbance_interval_steps == 0
+            )
+        else:
+            elapsed = next_step - self.disturbance_start_step
+            disturbance_due = elapsed == 0 or (
+                elapsed > 0
+                and self.disturbance_interval_steps > 0
+                and elapsed % self.disturbance_interval_steps == 0
+            )
         if (
             self._disturbance_steps_remaining == 0
             and self.disturbance_force_scale > 0.0
-            and self.disturbance_interval_steps > 0
-            and next_step % self.disturbance_interval_steps == 0
+            and disturbance_due
         ):
             angle = self.np_random.uniform(-np.pi, np.pi)
             magnitude = self.np_random.uniform(
@@ -546,6 +587,12 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
                 )
             )
         )
+        recovery_progress = self.recovery_progress_weight * float(
+            np.tanh(
+                (self._previous_recovery_error - self._recovery_error())
+                / RECOVERY_PROGRESS_SCALE
+            )
+        )
         forward_progress = 0.0
         if command_speed > LOCOMOTION_COMMAND_THRESHOLD:
             command_direction = np.sign(float(self.command[0]))
@@ -594,6 +641,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             height=height_score,
             command_tracking=float(command_tracking),
             stability=stability,
+            recovery_progress=recovery_progress,
             forward_progress=forward_progress,
             gait_balance=gait_balance,
             pose_regularization=pose_regularization,
@@ -601,6 +649,19 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             action_smoothness_cost=action_smoothness_cost,
             lateral_drift_cost=lateral_drift_cost,
             fall_cost=fall_cost,
+        )
+
+    def _recovery_error(self) -> float:
+        """Potential combining the lateral and tilt errors a recovery action can reduce."""
+        upright_error = max(0.0, 1.0 - float(self._torso_up()[2]))
+        lateral_displacement = abs(float(self.data.qpos[1] - self._episode_start_xy[1]))
+        lateral_velocity = abs(float(self.data.qvel[1]))
+        roll_pitch_rate = float(np.linalg.norm(self.data.qvel[3:5]))
+        return float(
+            4.0 * upright_error
+            + lateral_displacement
+            + 1.5 * lateral_velocity
+            + 0.25 * roll_pitch_rate
         )
 
     def _gait_reference_offsets(self) -> np.ndarray:
@@ -643,7 +704,14 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_offsets[[1, 2, 3]] = left_pitch - RESET_POSE[[1, 2, 3]]
         gait_offsets[[6, 7, 8]] = right_pitch - RESET_POSE[[6, 7, 8]]
         command_direction = np.sign(float(self.command[0]))
-        forward_lean = command_direction * self.gait_forward_lean
+        directed_velocity = command_direction * self._filtered_forward_velocity
+        velocity_error = command_speed - directed_velocity
+        lean_magnitude = np.clip(
+            self.gait_forward_lean + self.gait_forward_velocity_kp * velocity_error,
+            0.0,
+            self.gait_forward_lean_limit,
+        )
+        forward_lean = command_direction * lean_magnitude
         gait_offsets[[1, 6]] += forward_lean
         gait_offsets[[3, 8]] -= forward_lean
         gait_offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
@@ -685,10 +753,25 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             + sagittal_ratio * STRUCTURED_LEG_EXTENSION_SCALE * float(action[3]),
         ) - planar_leg_ik(foot_x=right_x, leg_extension=right_extension)
 
-        lateral = STRUCTURED_LATERAL_SCALE * float(action[4])
+        if self.action_mode == "recovery":
+            left_lateral = RECOVERY_LATERAL_FOOT_SCALE * float(action[4])
+            right_lateral = RECOVERY_LATERAL_FOOT_SCALE * float(action[5])
+            offsets[[0, 4]] += np.array([left_lateral, -left_lateral])
+            offsets[[5, 9]] += np.array([right_lateral, -right_lateral])
+            lateral_action_index = 6
+            lean_action_index = 7
+        else:
+            lateral_action_index = 4
+            lean_action_index = 5
+
+        lateral = STRUCTURED_LATERAL_SCALE * float(action[lateral_action_index])
         offsets[[0, 5]] += lateral
         offsets[[4, 9]] -= lateral
-        forward_lean = sagittal_ratio * STRUCTURED_LEAN_SCALE * float(action[5])
+        forward_lean = (
+            sagittal_ratio
+            * STRUCTURED_LEAN_SCALE
+            * float(action[lean_action_index])
+        )
         offsets[[1, 6]] += forward_lean
         offsets[[3, 8]] -= forward_lean
         return activation * offsets
@@ -792,6 +875,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         if not 0.0 <= ratio <= 1.0:
             raise ValueError("sagittal action ratio must be in [0, 1]")
         self.sagittal_action_ratio = ratio
+
+    def set_action_scale(self, scale: float) -> None:
+        if not 0.0 <= scale <= 1.0:
+            raise ValueError("action scale must be in [0, 1]")
+        self.action_scale = float(scale)
 
     def set_disturbance_force_scale(self, force_scale: float) -> None:
         force_scale = float(force_scale)
