@@ -124,20 +124,43 @@ Evaluate the phase reference without PPO residual actions:
   --summary-json artifacts/reference_gait_eval.json
 ```
 
+Train the current low-authority walking residual:
+
+```bash
+./scripts/run_phase3_ppo.sh \
+  --command-x 0.06 \
+  --clean-reset \
+  --action-scale 0.03 \
+  --total-timesteps 100000 \
+  --learning-rate 3e-5 \
+  --gamma 0.995 \
+  --gae-lambda 0.97 \
+  --log-std-init -2.5 \
+  --rollout-steps 1000 \
+  --eval-episodes 5 \
+  --model-out artifacts/ppo_humanoid_walk_sustained_residual003_100k \
+  --eval-summary-json artifacts/ppo_humanoid_walk_sustained_residual003_100k_eval.json
+```
+
 ## Current Intent
 
 Standing is now the regression baseline. The active experiment is one fixed
 `0.06 m/s` forward command with no yaw. Moving commands use explicit foot-space
 stance and swing trajectories, planar leg inverse kinematics, and lateral
-weight transfer, with PPO controlling the residual. The 50-value observation
-also exposes torso-relative foot positions and contact flags so the policy can
-observe whether a commanded step actually happened.
+weight transfer, with PPO controlling the residual. The 52-value observation
+also exposes episode-relative planar position, torso-relative foot positions,
+and contact flags so the policy can observe drift and whether a commanded step
+actually happened.
 
-The zero-residual reference survives 1,000 steps with three support
-alternations, including two in the second half, and moves about 2.5 cm forward.
-It produces genuine foot lift, but the stepping fades over longer rollouts, so
-it is an initializer rather than a solved walk. Fresh and standing-initialized
-PPO trials remain upright but converge toward near-stationary double support;
-they do not pass the controlled-command gate. A checkpoint must survive, track
-velocity, and sustain support changes; standing still, rocking, shuffling, or
-briefly moving before a fall does not count.
+The zero-residual reference survives 3,000 steps with 36 support alternations
+and 734 single-support frames. Over the first 1,000 steps it changes support 11
+times, moves about 5 cm forward, and stays within 3 cm laterally. Translation
+still plateaus over longer rollouts, so it is an initializer rather than a
+solved walk. PPO must improve velocity without suppressing those late-horizon
+support changes. The current 100k low-authority residual survives, retains eight
+support alternations, and moves about 11.4 cm in 1,000 steps with 1.1 cm lateral
+drift. Its mean speed is still only `0.011 m/s` against the `0.06 m/s` command,
+and a further 100k continuation regressed, so longer training must be accepted
+in evaluated stages. A checkpoint must survive, track velocity, and sustain
+support changes; standing still, rocking, shuffling, or briefly moving before a
+fall does not count.

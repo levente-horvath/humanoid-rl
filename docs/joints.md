@@ -46,16 +46,17 @@ This gives us enough structure to start locomotion work while avoiding early com
 
 ## Policy Observation Order
 
-The current 50-value observation is ordered as:
+The current 52-value observation is ordered as:
 
 1. 14 joint positions
 2. 14 joint velocities
 3. base quaternion (`w`, `x`, `y`, `z`)
 4. base linear velocity (`x`, `y`, `z`) in the MuJoCo world frame
 5. base angular velocity (`x`, `y`, `z`)
-6. left and right foot positions relative to the torso, in the torso frame
-7. left and right foot-contact flags
-8. forward-velocity and yaw-rate commands
-9. gait clock (`sin(phase)`, `cos(phase)`)
+6. base planar position relative to the episode start (`x`, `y`)
+7. left and right foot positions relative to the torso, in the torso frame
+8. left and right foot-contact flags
+9. forward-velocity and yaw-rate commands
+10. gait clock (`sin(phase)`, `cos(phase)`)
 
 Changing this order or size invalidates existing PPO checkpoints.

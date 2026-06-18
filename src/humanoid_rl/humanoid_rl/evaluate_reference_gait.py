@@ -15,12 +15,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=1_000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--command-x", type=float, default=0.06)
-    parser.add_argument("--gait-period", type=float, default=1.4)
-    parser.add_argument("--step-length", type=float, default=0.02)
-    parser.add_argument("--step-height", type=float, default=0.01)
-    parser.add_argument("--lateral-amplitude", type=float, default=0.03)
-    parser.add_argument("--lateral-kp", type=float, default=0.25)
-    parser.add_argument("--lateral-kd", type=float, default=0.01)
+    parser.add_argument("--gait-period", type=float, default=1.17)
+    parser.add_argument("--step-length", type=float, default=0.063)
+    parser.add_argument("--step-height", type=float, default=0.018)
+    parser.add_argument("--lateral-amplitude", type=float, default=0.021)
+    parser.add_argument("--lateral-kp", type=float, default=0.37)
+    parser.add_argument("--lateral-kd", type=float, default=0.012)
+    parser.add_argument("--lateral-correction-limit", type=float, default=0.054)
+    parser.add_argument("--action-blend", type=float, default=0.365)
     parser.add_argument("--arm-amplitude", type=float, default=0.0)
     parser.add_argument("--summary-json", type=Path, default=None)
     return parser.parse_args()
@@ -53,7 +55,9 @@ def main() -> None:
         gait_lateral_amplitude=args.lateral_amplitude,
         gait_lateral_kp=args.lateral_kp,
         gait_lateral_kd=args.lateral_kd,
+        gait_lateral_correction_limit=args.lateral_correction_limit,
         gait_arm_amplitude=args.arm_amplitude,
+        action_blend=args.action_blend,
         max_episode_steps=args.steps,
     )
     observation, info = env.reset(
@@ -100,7 +104,9 @@ def main() -> None:
             "lateral_amplitude": args.lateral_amplitude,
             "lateral_kp": args.lateral_kp,
             "lateral_kd": args.lateral_kd,
+            "lateral_correction_limit": args.lateral_correction_limit,
             "arm_amplitude": args.arm_amplitude,
+            "action_blend": args.action_blend,
         },
     }
     env.close()

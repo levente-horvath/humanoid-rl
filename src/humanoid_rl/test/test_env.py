@@ -201,15 +201,17 @@ def test_policy_observation_builder_matches_env_observation_shape() -> None:
         base_quaternion=np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
         base_linear_velocity=np.array([0.1, -0.2, 0.3], dtype=np.float64),
         base_angular_velocity=np.zeros(3, dtype=np.float64),
+        base_position_offset=np.array([0.4, -0.5], dtype=np.float64),
         foot_positions=np.arange(6, dtype=np.float64),
         foot_contacts=np.array([1.0, 0.0], dtype=np.float64),
         command=np.array([0.1, -0.2], dtype=np.float64),
         gait_clock=np.array([0.0, 1.0], dtype=np.float64),
     )
-    assert observation.shape == (50,)
+    assert observation.shape == (52,)
     np.testing.assert_allclose(observation[32:35], np.array([0.1, -0.2, 0.3]))
-    np.testing.assert_allclose(observation[38:44], np.arange(6, dtype=np.float64))
-    np.testing.assert_allclose(observation[44:46], np.array([1.0, 0.0]))
+    np.testing.assert_allclose(observation[38:40], np.array([0.4, -0.5]))
+    np.testing.assert_allclose(observation[40:46], np.arange(6, dtype=np.float64))
+    np.testing.assert_allclose(observation[46:48], np.array([1.0, 0.0]))
     np.testing.assert_allclose(observation[-2:], np.array([0.0, 1.0]))
 
 
@@ -389,7 +391,28 @@ def test_forward_command_reward_prefers_tracking_over_standing_or_wrong_way_moti
     wrong_way = env._reward_terms(action)
 
     assert tracking.command_tracking > standing.command_tracking
+    assert tracking.forward_progress == 1.0
+    assert standing.forward_progress == 0.0
+    assert wrong_way.forward_progress == -1.0
     assert tracking.total > standing.total > wrong_way.total
+    env.close()
+
+
+def test_moving_gait_reward_rejects_double_support_and_wrong_support_side() -> None:
+    env = HumanoidStandEnv(max_episode_steps=2)
+    env.reset(seed=0, options={"command": np.array([0.1, 0.0])})
+    action = np.zeros(env.action_space.shape)
+
+    env._foot_contacts = lambda: np.array([1.0, 1.0])
+    double_support = env._reward_terms(action)
+    env._foot_contacts = lambda: np.array([0.0, 1.0])
+    wrong_support = env._reward_terms(action)
+    env._foot_contacts = lambda: np.array([1.0, 0.0])
+    desired_support = env._reward_terms(action)
+
+    assert double_support.gait_balance == 0.0
+    assert wrong_support.gait_balance == 0.0
+    assert desired_support.gait_balance >= 0.5
     env.close()
 
 

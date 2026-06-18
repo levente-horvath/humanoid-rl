@@ -79,10 +79,13 @@ Exit criteria:
 
 Current status: the observation includes torso-relative foot positions and
 contacts, while the reference uses foot-space swing targets, planar leg IK, and
-lateral weight transfer. The zero-residual reference survives 1,000 steps,
-changes support side three times, and moves about 2.5 cm forward, but its steps
-fade over longer rollouts. Current PPO trials remain upright but settle into
-near-stationary double support, so Gate 4 has not passed.
+lateral weight transfer. The zero-residual reference survives 3,000 steps with
+36 support alternations and 734 single-support frames. Its forward translation
+still plateaus. A 100k PPO residual with 3% action authority roughly doubles the
+1,000-step distance to 11.4 cm while preserving late-horizon support changes,
+but reaches only `0.011 m/s`; a further 100k continuation regresses. Gate 4 has
+not passed, and future training increments must be retained only after seeded
+evaluation.
 
 Only after these gates pass should we reintroduce orchestration around longer
 runs or cross-simulator playback.
