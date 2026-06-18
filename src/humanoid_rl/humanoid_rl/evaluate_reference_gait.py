@@ -18,6 +18,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gait-period", type=float, default=0.65)
     parser.add_argument("--step-length", type=float, default=0.05)
     parser.add_argument("--step-height", type=float, default=0.0216)
+    parser.add_argument("--stance-roll", type=float, default=0.01)
     parser.add_argument("--lateral-amplitude", type=float, default=0.0294)
     parser.add_argument("--lateral-kp", type=float, default=0.688)
     parser.add_argument("--lateral-kd", type=float, default=0.0196)
@@ -57,6 +58,7 @@ def main() -> None:
         gait_period=args.gait_period,
         gait_step_length=args.step_length,
         gait_step_height=args.step_height,
+        gait_stance_roll=args.stance_roll,
         gait_lateral_amplitude=args.lateral_amplitude,
         gait_lateral_kp=args.lateral_kp,
         gait_lateral_kd=args.lateral_kd,

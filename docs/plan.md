@@ -111,6 +111,13 @@ The next experiment should keep nominal walking fixed and train the structured
 policy on timed horizontal disturbances. Success means improving recovery over
 the zero-residual reference without reducing clean-seed survival.
 
+The nominal reference now includes a small persistent stance roll, and the
+structured residual scales have been reduced to trim authority. An attempted
+60k-step adaptation with the previous oversized controls regressed, while the
+trimmed existing policy tied the zero-residual reference on a fresh 100-seed
+audit. Do not promote the adaptation artifacts; use the zero-residual result as
+the gate for the next reward or disturbance experiment.
+
 PPO uses scaled rewards, full-episode rollouts, a gait-cycle tracking state,
 explicit lateral-drift failure, and protected periodic checkpoints. Reset and
 command curricula close the gap between clean and noisy starts. Survival and

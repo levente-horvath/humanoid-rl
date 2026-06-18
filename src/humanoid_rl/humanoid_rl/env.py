@@ -46,10 +46,10 @@ MIN_YAW_TRACKING_SCALE = 0.1
 FORWARD_PROGRESS_WEIGHT = 3.0
 RESET_POSE = STAND_POSITIONS.copy()
 STRUCTURED_ACTION_DIM = 6
-STRUCTURED_FOOT_X_SCALE = 0.20
-STRUCTURED_LEG_EXTENSION_SCALE = 0.10
-STRUCTURED_LATERAL_SCALE = 0.20
-STRUCTURED_LEAN_SCALE = 0.15
+STRUCTURED_FOOT_X_SCALE = 0.05
+STRUCTURED_LEG_EXTENSION_SCALE = 0.025
+STRUCTURED_LATERAL_SCALE = 0.05
+STRUCTURED_LEAN_SCALE = 0.03
 
 
 @dataclass(frozen=True)
@@ -117,6 +117,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_period: float = 0.65,
         gait_step_length: float = 0.05,
         gait_step_height: float = 0.0216,
+        gait_stance_roll: float = 0.01,
         gait_lateral_amplitude: float = 0.0294,
         gait_lateral_kp: float = 0.688,
         gait_lateral_kd: float = 0.0196,
@@ -156,6 +157,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_amplitudes = {
             "gait_step_length": gait_step_length,
             "gait_step_height": gait_step_height,
+            "gait_stance_roll": gait_stance_roll,
             "gait_forward_lean": gait_forward_lean,
             "gait_arm_amplitude": gait_arm_amplitude,
         }
@@ -163,6 +165,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             raise ValueError("gait reference amplitudes must be non-negative")
         self.gait_step_length = gait_step_length
         self.gait_step_height = gait_step_height
+        self.gait_stance_roll = gait_stance_roll
         self.gait_forward_lean = gait_forward_lean
         if gait_startup_steps < 0:
             raise ValueError("gait_startup_steps must be non-negative")
@@ -606,6 +609,12 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         if command_speed <= LOCOMOTION_COMMAND_THRESHOLD:
             return offsets
 
+        offsets[0] = self.gait_stance_roll
+        offsets[4] = -self.gait_stance_roll
+        offsets[5] = -self.gait_stance_roll
+        offsets[9] = self.gait_stance_roll
+
+        gait_offsets = np.zeros(self.joint_count, dtype=np.float64)
         phase_sine = np.sin(self._gait_phase)
         direction = -np.sign(float(self.command[0]))
 
@@ -616,8 +625,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             self.gait_lateral_correction_limit,
         )
         lateral_offset = -self.gait_lateral_amplitude * phase_sine + lateral_correction
-        offsets[0] = lateral_offset
-        offsets[5] = lateral_offset
+        gait_offsets[0] = lateral_offset
+        gait_offsets[5] = lateral_offset
         cycle_phase = self._gait_phase / (2.0 * np.pi)
         left_x, left_extension = foot_space_target(
             cycle_phase=cycle_phase,
@@ -631,16 +640,15 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         )
         left_pitch = planar_leg_ik(foot_x=left_x, leg_extension=left_extension)
         right_pitch = planar_leg_ik(foot_x=right_x, leg_extension=right_extension)
-        offsets[[1, 2, 3]] = left_pitch - RESET_POSE[[1, 2, 3]]
-        offsets[[6, 7, 8]] = right_pitch - RESET_POSE[[6, 7, 8]]
+        gait_offsets[[1, 2, 3]] = left_pitch - RESET_POSE[[1, 2, 3]]
+        gait_offsets[[6, 7, 8]] = right_pitch - RESET_POSE[[6, 7, 8]]
         command_direction = np.sign(float(self.command[0]))
         forward_lean = command_direction * self.gait_forward_lean
-        offsets[[1, 6]] += forward_lean
-        offsets[[3, 8]] -= forward_lean
-        offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
-        offsets[12] = self.gait_arm_amplitude * direction * phase_sine
-        offsets *= self._gait_activation_scale()
-        return offsets
+        gait_offsets[[1, 6]] += forward_lean
+        gait_offsets[[3, 8]] -= forward_lean
+        gait_offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
+        gait_offsets[12] = self.gait_arm_amplitude * direction * phase_sine
+        return offsets + gait_offsets * self._gait_activation_scale()
 
     def _structured_residual_offsets(self, action: np.ndarray) -> np.ndarray:
         offsets = np.zeros(self.joint_count, dtype=np.float64)

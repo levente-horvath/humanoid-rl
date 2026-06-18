@@ -277,11 +277,11 @@ def test_structured_balance_residual_coordinates_hip_and_ankle_roll() -> None:
 
     np.testing.assert_allclose(
         env.data.ctrl[[0, 5]] - reference[[0, 5]],
-        np.array([0.02, 0.02]),
+        np.array([0.005, 0.005]),
     )
     np.testing.assert_allclose(
         env.data.ctrl[[4, 9]] - reference[[4, 9]],
-        np.array([-0.02, -0.02]),
+        np.array([-0.005, -0.005]),
     )
     env.close()
 
@@ -782,6 +782,7 @@ def test_foot_space_gait_parameters_are_configurable() -> None:
     env = HumanoidStandEnv(
         gait_step_length=0.1,
         gait_step_height=0.05,
+        gait_stance_roll=0.0,
         gait_lateral_amplitude=0.0,
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
@@ -805,11 +806,32 @@ def test_foot_space_gait_parameters_are_configurable() -> None:
     env.close()
 
 
+def test_gait_stance_roll_widens_hips_and_counter_rolls_ankles() -> None:
+    env = HumanoidStandEnv(
+        gait_step_length=0.0,
+        gait_step_height=0.0,
+        gait_stance_roll=0.04,
+        gait_lateral_amplitude=0.0,
+        gait_lateral_kp=0.0,
+        gait_lateral_kd=0.0,
+        gait_forward_lean=0.0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
+
+    offsets = env._gait_reference_offsets()
+
+    np.testing.assert_allclose(offsets[[0, 4, 5, 9]], [0.04, -0.04, -0.04, 0.04])
+    env.close()
+
+
 def test_foot_space_gait_rejects_negative_step_dimensions() -> None:
     with pytest.raises(ValueError, match="gait reference amplitudes"):
         HumanoidStandEnv(gait_step_length=-0.01)
     with pytest.raises(ValueError, match="gait reference amplitudes"):
         HumanoidStandEnv(gait_step_height=-0.01)
+    with pytest.raises(ValueError, match="gait reference amplitudes"):
+        HumanoidStandEnv(gait_stance_roll=-0.01)
     with pytest.raises(ValueError, match="gait reference amplitudes"):
         HumanoidStandEnv(gait_forward_lean=-0.01)
 
@@ -818,6 +840,7 @@ def test_forward_lean_reverses_with_command_direction() -> None:
     env = HumanoidStandEnv(
         gait_step_length=0.0,
         gait_step_height=0.0,
+        gait_stance_roll=0.0,
         gait_lateral_amplitude=0.0,
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
@@ -841,6 +864,7 @@ def test_gait_reference_holds_then_ramps_in_smoothly() -> None:
     env = HumanoidStandEnv(
         gait_step_length=0.0,
         gait_step_height=0.0,
+        gait_stance_roll=0.0,
         gait_lateral_amplitude=0.0,
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,

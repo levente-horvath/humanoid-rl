@@ -124,6 +124,11 @@ Evaluate the phase reference without PPO residual actions:
   --summary-json artifacts/reference_gait_eval.json
 ```
 
+The reference uses a small symmetric hip-roll stance (`0.01 rad`) with opposite
+ankle counter-roll. This establishes knee clearance during the settling hold,
+while the common-mode lateral gait motion remains responsible for balance. Use
+`--stance-roll` to sweep the width without retraining PPO.
+
 Run the guarded `0.03 m/s` robustness curriculum:
 
 ```bash
@@ -198,6 +203,12 @@ checkpoints must also be evaluated and played with `--action-mode structured`;
 their policy heads are intentionally incompatible with joint-action
 checkpoints.
 
+Structured actions are deliberately trim-sized: full normalized authority can
+shift a foot by 5 cm, change leg extension by 2.5 cm, add 0.05 rad of lateral
+balance, or add 0.03 rad of forward lean before `--action-scale` is applied.
+The earlier values were four to five times larger and allowed small PPO errors
+to overwhelm the reference trajectory.
+
 ## Current Intent
 
 Standing is now the regression baseline. The walking curriculum validates
@@ -235,3 +246,11 @@ and 27.0% task success. The zero-residual reference reached 84.7%, 32.3%, and
 27.0% on the same seeds. This validates the safer action parameterization but
 does not yet demonstrate a learned improvement. The next structured experiment
 should target perturbation recovery rather than relearning nominal walking.
+
+The reference now also establishes a `0.01 rad` symmetric stance during the
+startup hold. A randomized sweep kept survival unchanged in its comparison
+sample while increasing survivor travel from 11.9 cm to 16.2 cm over 1,000
+steps. Larger stance rolls moved farther but reduced survival. With trim-sized
+structured authority, a fresh 100-seed audit tied the existing PPO checkpoint
+and its zero-residual reference at 80% survival; PPO therefore remains
+unpromoted rather than receiving credit for the reference improvement.
