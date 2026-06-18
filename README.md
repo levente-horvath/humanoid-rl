@@ -7,6 +7,8 @@ The controller combines a hand-designed walking reference with a reinforcement
 learning policy. The reference gait provides a reasonable starting motion, and
 PPO learns small residual corrections for balance, foot placement, and recovery.
 
+![Humanoid robot walking in MuJoCo](docs/assets/humanoid-walking.png)
+
 ## Tech Stack
 
 - Python
@@ -82,3 +84,8 @@ Evaluate a checkpoint over seeded episodes:
 - `src/humanoid_rl/humanoid_rl/play_policy.py`: visual playback
 - `scripts/`: setup, training, evaluation, and playback commands
 - `docs/`: research notes and joint documentation
+
+## Development Note
+
+ChatGPT Codex was used during development for code implementation, debugging,
+experimentation, and documentation.
