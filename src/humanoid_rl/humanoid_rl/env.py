@@ -115,6 +115,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         gait_lateral_correction_limit: float = 0.0684,
         gait_forward_lean: float = 0.0071,
         gait_startup_steps: int = 25,
+        gait_startup_max_steps: int = 200,
+        gait_startup_ramp_steps: int = 5,
+        gait_start_phase: float = 1.5 * np.pi,
         gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.2526,
         action_scale: float = 0.25,
@@ -153,7 +156,16 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.gait_forward_lean = gait_forward_lean
         if gait_startup_steps < 0:
             raise ValueError("gait_startup_steps must be non-negative")
+        if gait_startup_max_steps < gait_startup_steps:
+            raise ValueError("gait_startup_max_steps must not precede the minimum hold")
+        if gait_startup_ramp_steps < 0:
+            raise ValueError("gait_startup_ramp_steps must be non-negative")
+        if not np.isfinite(gait_start_phase):
+            raise ValueError("gait_start_phase must be finite")
         self.gait_startup_steps = gait_startup_steps
+        self.gait_startup_max_steps = gait_startup_max_steps
+        self.gait_startup_ramp_steps = gait_startup_ramp_steps
+        self.gait_start_phase = float(gait_start_phase) % (2.0 * np.pi)
         self.gait_arm_amplitude = gait_arm_amplitude
         self.gait_lateral_amplitude = gait_lateral_amplitude
         self.gait_lateral_kp = gait_lateral_kp
@@ -213,6 +225,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._active_disturbance_force = np.zeros(3, dtype=np.float64)
         self._applied_disturbance_force = np.zeros(3, dtype=np.float64)
         self._gait_phase = 0.0
+        self._gait_engagement_step: int | None = None
 
     def reset(
         self,
@@ -255,6 +268,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._active_disturbance_force.fill(0.0)
         self._applied_disturbance_force.fill(0.0)
         self._gait_phase = 0.0
+        self._gait_engagement_step = None
 
         observation = self._get_observation()
         info = self._build_info(terminated=False, truncated=False)
@@ -264,6 +278,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         effective_action = clipped_action * float(np.clip(self.action_scale, 0.0, 1.0))
         desired_targets = normalized_action_to_joint_positions(effective_action)
+        self._update_gait_startup()
         desired_targets += self._gait_reference_offsets()
         desired_targets = np.clip(desired_targets, self.model.actuator_ctrlrange[:, 0], self.model.actuator_ctrlrange[:, 1])
         applied_targets = self._blend_action_targets(desired_targets)
@@ -448,6 +463,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             foot_positions=foot_positions,
             foot_contacts=self._foot_contacts(),
             command=self.command,
+            gait_activation=self._gait_activation_scale(),
             gait_clock=np.array(
                 [np.sin(self._gait_phase), np.cos(self._gait_phase)],
                 dtype=np.float64,
@@ -578,13 +594,37 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         offsets[[3, 8]] -= forward_lean
         offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
         offsets[12] = self.gait_arm_amplitude * direction * phase_sine
-        if self.gait_startup_steps > 0:
-            ramp_start = 0.8 * self.gait_startup_steps
-            ramp_width = self.gait_startup_steps - ramp_start
-            ramp_phase = np.clip((self._step_count - ramp_start) / ramp_width, 0.0, 1.0)
-            ramp = ramp_phase * ramp_phase * (3.0 - 2.0 * ramp_phase)
-            offsets *= ramp
+        offsets *= self._gait_activation_scale()
         return offsets
+
+    def _update_gait_startup(self) -> None:
+        if self._gait_engagement_step is not None:
+            return
+        if abs(float(self.command[0])) <= LOCOMOTION_COMMAND_THRESHOLD:
+            return
+        minimum_hold_complete = self._step_count >= self.gait_startup_steps
+        forced_start = self._step_count >= self.gait_startup_max_steps
+        settled = (
+            float(self._torso_up()[2]) >= 0.99
+            and float(np.linalg.norm(self.data.qvel[:2])) <= 0.08
+            and float(np.linalg.norm(self.data.qvel[3:6])) <= 0.08
+        )
+        if forced_start or (minimum_hold_complete and settled):
+            self._gait_engagement_step = self._step_count
+            self._gait_phase = self.gait_start_phase
+
+    def _gait_activation_scale(self) -> float:
+        if self._gait_engagement_step is None:
+            return 0.0
+        if self.gait_startup_ramp_steps == 0:
+            return 1.0
+        phase = np.clip(
+            (self._step_count - self._gait_engagement_step)
+            / self.gait_startup_ramp_steps,
+            0.0,
+            1.0,
+        )
+        return float(phase * phase * (3.0 - 2.0 * phase))
 
     def _desired_foot_contacts(self) -> np.ndarray:
         if abs(float(self.command[0])) <= LOCOMOTION_COMMAND_THRESHOLD:

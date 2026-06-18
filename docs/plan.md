@@ -81,16 +81,20 @@ Current status: the observation includes torso-relative foot positions and
 contacts, while the reference uses foot-space swing targets, planar leg IK, and
 lateral weight transfer plus a small command-directed center-of-mass lean.
 Neutral resets do not inject command-dependent lean or velocity. The
-zero-residual reference uses a 25-step startup hold, survives 1,000 clean steps,
-changes support 9 times, and averages `0.0167 m/s`, passing the `0.01`, `0.02`,
-and `0.03 m/s` stages. It also survives 3,000 clean steps with 22 support
-changes, although its mean speed decays to `0.0039 m/s`. Under ordinary reset
-randomization, zero residual survives 3/10 seeded episodes and the best observed
-PPO checkpoint reaches 4/10. Robust survival is therefore the active frontier
-before `0.06 m/s` tracking. PPO now uses scaled rewards, full-episode rollouts, a gait-cycle
+zero-residual reference uses a state-based startup hold and enters at the safer
+`3*pi/2` gait phase. It survives 1,000 clean steps, changes support 9 times, and
+averages `0.0149 m/s`. It survives 3,000 clean steps, although speed decays to
+`0.0046 m/s` and support alternation disappears late in the rollout. On an
+untouched 100-seed randomized benchmark at `0.03 m/s`, PPO improves survival
+from 46% to 54% and complete task success from 8% to 11%, while preserving
+survivor distance near 9.2 cm. Robust `0.03 m/s` performance is therefore the
+active frontier before `0.06 m/s` tracking. PPO now uses scaled rewards,
+full-episode rollouts, a gait-cycle
 tracking state, explicit lateral-drift failure, and protected periodic
 checkpoints. A reset curriculum now closes the gap between the clean reference
-and ordinary noisy starts, where the untrained gait currently fails. Gate 4
+and ordinary noisy starts, with checkpoint evaluation on a disjoint seed range.
+The policy observes gait-reference activation so it can distinguish startup
+recovery from active stepping. Gate 4
 also caps progress credit at commanded speed to reject ballistic reward
 exploitation, and checkpoint velocity comparisons only include surviving
 episodes. Gate 4 still requires a learned checkpoint to beat the neutral

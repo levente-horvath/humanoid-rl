@@ -46,7 +46,7 @@ This gives us enough structure to start locomotion work while avoiding early com
 
 ## Policy Observation Order
 
-The current 53-value observation is ordered as:
+The current 54-value observation is ordered as:
 
 1. 14 joint positions
 2. 14 joint velocities
@@ -58,6 +58,7 @@ The current 53-value observation is ordered as:
 8. left and right foot positions relative to the torso, in the torso frame
 9. left and right foot-contact flags
 10. forward-velocity and yaw-rate commands
-11. gait clock (`sin(phase)`, `cos(phase)`)
+11. gait-reference activation (`0` during startup hold, `1` at full engagement)
+12. gait clock (`sin(phase)`, `cos(phase)`)
 
 Changing this order or size invalidates existing PPO checkpoints.

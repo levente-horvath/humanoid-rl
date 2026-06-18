@@ -124,13 +124,14 @@ Evaluate the phase reference without PPO residual actions:
   --summary-json artifacts/reference_gait_eval.json
 ```
 
-Run the guarded `0.06 m/s` curriculum frontier:
+Run the guarded `0.03 m/s` robustness curriculum:
 
 ```bash
 ./scripts/run_phase3_ppo.sh \
-  --command-x 0.06 \
+  --command-x 0.03 \
   --reset-curriculum \
-  --action-scale 0.05 \
+  --eval-seed 10000 \
+  --action-scale 0.10 \
   --reward-scale 0.01 \
   --total-timesteps 100000 \
   --ppo-rollout-steps 1024 \
@@ -139,10 +140,10 @@ Run the guarded `0.06 m/s` curriculum frontier:
   --gae-lambda 0.97 \
   --log-std-init -2.5 \
   --rollout-steps 1000 \
-  --eval-episodes 5 \
+  --eval-episodes 20 \
   --eval-interval 10000 \
-  --eval-patience 3 \
-  --checkpoint-eval-episodes 3 \
+  --eval-patience 5 \
+  --checkpoint-eval-episodes 20 \
   --model-out artifacts/ppo_humanoid_walk_latest \
   --best-model-out artifacts/ppo_humanoid_walk_best \
   --eval-history-json artifacts/ppo_humanoid_walk_history.json \
@@ -169,21 +170,25 @@ Standing is now the regression baseline. The walking curriculum validates
 explicit foot-space stance and swing trajectories, planar leg inverse
 kinematics, lateral weight transfer, and a small command-directed center-of-mass
 lean, with PPO controlling the residual. The
-53-value observation
+54-value observation
 also exposes episode-relative planar position, torso-relative foot positions,
-and contact flags so the policy can observe drift and whether a commanded step
-actually happened.
+contact flags, and gait-reference activation so the policy can observe drift,
+whether a commanded step happened, and whether startup recovery has handed
+control to the gait.
 
 Resets are neutral: commands do not inject initial torso lean or forward
-velocity. A 25-step standing hold lets randomized starts settle before the gait
-reference engages. On a clean reset, the zero-residual reference survives 1,000
-steps with 9 support alternations and 120 single-support frames, moves 16.7 cm
-forward, and drifts 4.6 mm laterally. Its mean speed of `0.0167 m/s` passes the
-`0.01`, `0.02`, and `0.03 m/s` curriculum gates. It also survives 3,000 steps
-with 22 support alternations, but speed decays to `0.0039 m/s` over that longer
-rollout, so this is still a slow gait rather than solved walking. Under the
-default randomized reset, the untrained reference survives 3/10 seeded episodes and the best
-observed PPO checkpoint survives 4/10. Robust survival is therefore the active
-gate before speed toward `0.06 m/s`. A checkpoint must survive,
+velocity. Startup waits at least 25 steps for torso tilt and base motion to
+settle, forces engagement by step 200, and begins from the empirically safer
+`3*pi/2` gait phase. On a clean reset, the zero-residual reference survives
+1,000 steps with 9 support alternations and 162 single-support frames, moves
+14.9 cm forward, and drifts 1.6 cm laterally. It survives 3,000 steps, but speed
+decays to `0.0046 m/s` and late support alternation stops, so this remains a slow
+gait rather than solved walking.
+
+On an untouched 100-seed randomized benchmark at `0.03 m/s`, zero residual
+achieves 46% survival, 82% locomotion, and 8% complete task success. The learned
+checkpoint improves those to 54%, 83%, and 11% while preserving survivor
+distance near 9.2 cm. Robust `0.03 m/s` performance is therefore the active gate
+before resuming toward `0.06 m/s`. A checkpoint must survive,
 track episode mean velocity, and sustain support changes; standing still,
 rocking, shuffling, or briefly moving before a fall does not count.

@@ -63,6 +63,12 @@ def parse_args() -> argparse.Namespace:
         help="Random seed used for PPO and evaluation.",
     )
     parser.add_argument(
+        "--eval-seed",
+        type=int,
+        default=10_000,
+        help="Base seed for held-out checkpoint and final evaluation episodes.",
+    )
+    parser.add_argument(
         "--command-x",
         type=float,
         default=0.0,
@@ -420,7 +426,7 @@ def main() -> None:
                 reward_scale=args.reward_scale,
                 max_steps=1_000,
                 episodes=args.checkpoint_eval_episodes,
-                seed=args.seed,
+                seed=args.eval_seed,
                 model_path=self.best_model_out,
                 disturbance_force_scale=args.disturbance_force_scale,
                 disturbance_interval_steps=args.disturbance_interval_steps,
@@ -582,7 +588,7 @@ def main() -> None:
         reward_scale=args.reward_scale,
         max_steps=1_000,
         episodes=args.eval_episodes,
-        seed=args.seed,
+        seed=args.eval_seed,
         model_path=args.model_out,
         disturbance_force_scale=args.disturbance_force_scale,
         disturbance_interval_steps=args.disturbance_interval_steps,
@@ -594,6 +600,8 @@ def main() -> None:
 
     summary = {
         "model_path": str(args.model_out),
+        "training_seed": args.seed,
+        "evaluation_seed": args.eval_seed,
         "total_timesteps": args.total_timesteps,
         "requested_training_timesteps": args.total_timesteps,
         "completed_training_timesteps": int(model.num_timesteps) - training_start_timesteps,

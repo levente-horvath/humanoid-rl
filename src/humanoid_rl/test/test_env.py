@@ -84,7 +84,7 @@ def test_reset_accepts_command_override() -> None:
 
     observation, info = env.reset(seed=0, options={"command": command})
 
-    np.testing.assert_allclose(observation[-4:-2], command)
+    np.testing.assert_allclose(observation[-5:-3], command)
     assert info["command"] == command.tolist()
     env.close()
 
@@ -102,7 +102,7 @@ def test_command_override_persists_across_plain_resets() -> None:
     env.reset(seed=0, options={"command": command})
     observation, info = env.reset(seed=1)
 
-    np.testing.assert_allclose(observation[-4:-2], command)
+    np.testing.assert_allclose(observation[-5:-3], command)
     assert info["command"] == command.tolist()
     env.close()
 
@@ -121,7 +121,7 @@ def test_reset_can_sample_command_from_bounds() -> None:
     command = np.asarray(info["command"])
     assert DEFAULT_COMMAND_BOUNDS["linear_x"][0] <= command[0] <= DEFAULT_COMMAND_BOUNDS["linear_x"][1]
     assert DEFAULT_COMMAND_BOUNDS["yaw_rate"][0] <= command[1] <= DEFAULT_COMMAND_BOUNDS["yaw_rate"][1]
-    np.testing.assert_allclose(observation[-4:-2], command)
+    np.testing.assert_allclose(observation[-5:-3], command)
     env.close()
 
 
@@ -140,7 +140,7 @@ def test_sample_command_mode_persists_across_plain_resets() -> None:
     command = np.asarray(info["command"])
     assert DEFAULT_COMMAND_BOUNDS["linear_x"][0] <= command[0] <= DEFAULT_COMMAND_BOUNDS["linear_x"][1]
     assert DEFAULT_COMMAND_BOUNDS["yaw_rate"][0] <= command[1] <= DEFAULT_COMMAND_BOUNDS["yaw_rate"][1]
-    np.testing.assert_allclose(observation[-4:-2], command)
+    np.testing.assert_allclose(observation[-5:-3], command)
     assert info["command"] != DEFAULT_COMMAND.tolist()
     env.close()
 
@@ -163,7 +163,7 @@ def test_reward_terms_include_command_tracking() -> None:
     env.close()
 
 
-def test_observation_contains_command_before_gait_clock() -> None:
+def test_observation_contains_command_activation_and_gait_clock() -> None:
     env = HumanoidStandEnv(
         reset_noise_scale=0.0,
         base_xy_noise_scale=0.0,
@@ -173,7 +173,9 @@ def test_observation_contains_command_before_gait_clock() -> None:
     )
     observation, info = env.reset(seed=0)
 
-    np.testing.assert_allclose(observation[-4:-2], np.asarray(info["command"]))
+    np.testing.assert_allclose(observation[-5:-3], np.asarray(info["command"]))
+    assert observation[-3] == 0.0
+    np.testing.assert_allclose(observation[-2:], np.array([0.0, 1.0]))
     env.close()
 
 
@@ -207,14 +209,16 @@ def test_policy_observation_builder_matches_env_observation_shape() -> None:
         foot_positions=np.arange(6, dtype=np.float64),
         foot_contacts=np.array([1.0, 0.0], dtype=np.float64),
         command=np.array([0.1, -0.2], dtype=np.float64),
+        gait_activation=0.5,
         gait_clock=np.array([0.0, 1.0], dtype=np.float64),
     )
-    assert observation.shape == (53,)
+    assert observation.shape == (54,)
     np.testing.assert_allclose(observation[32:35], np.array([0.1, -0.2, 0.3]))
     assert observation[35] == 0.08
     np.testing.assert_allclose(observation[39:41], np.array([0.4, -0.5]))
     np.testing.assert_allclose(observation[41:47], np.arange(6, dtype=np.float64))
     np.testing.assert_allclose(observation[47:49], np.array([1.0, 0.0]))
+    assert observation[-3] == 0.5
     np.testing.assert_allclose(observation[-2:], np.array([0.0, 1.0]))
 
 
@@ -545,7 +549,8 @@ def test_forward_command_adds_alternating_reference_targets() -> None:
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
     env._gait_phase = 0.5 * np.pi
-    env._step_count = env.gait_startup_steps
+    env._gait_engagement_step = 0
+    env._step_count = env.gait_startup_ramp_steps
 
     env.step(np.zeros(env.action_space.shape))
 
@@ -562,7 +567,8 @@ def test_low_speed_command_uses_full_stable_gait_reference() -> None:
     env = HumanoidStandEnv(max_episode_steps=2)
     env.reset(seed=0, options={"command": np.array([0.01, 0.0])})
     env._gait_phase = np.pi / 2.0
-    env._step_count = env.gait_startup_steps
+    env._gait_engagement_step = 0
+    env._step_count = env.gait_startup_ramp_steps
 
     low_speed_offsets = env._gait_reference_offsets()
     env.command[0] = 0.06
@@ -621,7 +627,8 @@ def test_foot_space_gait_parameters_are_configurable() -> None:
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
     env._gait_phase = 0.5 * np.pi
-    env._step_count = env.gait_startup_steps
+    env._gait_engagement_step = 0
+    env._step_count = env.gait_startup_ramp_steps
 
     offsets = env._gait_reference_offsets()
 
@@ -654,7 +661,8 @@ def test_forward_lean_reverses_with_command_direction() -> None:
         max_episode_steps=2,
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
-    env._step_count = env.gait_startup_steps
+    env._gait_engagement_step = 0
+    env._step_count = env.gait_startup_ramp_steps
     forward_offsets = env._gait_reference_offsets()
     env.command[0] = -0.06
     reverse_offsets = env._gait_reference_offsets()
@@ -673,12 +681,15 @@ def test_gait_reference_holds_then_ramps_in_smoothly() -> None:
         gait_lateral_kp=0.0,
         gait_lateral_kd=0.0,
         gait_forward_lean=0.01,
-        gait_startup_steps=20,
+        gait_startup_steps=16,
+        gait_startup_max_steps=20,
+        gait_startup_ramp_steps=4,
         max_episode_steps=2,
     )
     env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
 
     initial = env._gait_reference_offsets()
+    env._gait_engagement_step = 16
     env._step_count = 18
     halfway = env._gait_reference_offsets()
     env._step_count = 20
@@ -689,4 +700,59 @@ def test_gait_reference_holds_then_ramps_in_smoothly() -> None:
     assert np.linalg.norm(full) > 0.0
     with pytest.raises(ValueError, match="gait_startup_steps"):
         HumanoidStandEnv(gait_startup_steps=-1)
+    with pytest.raises(ValueError, match="gait_startup_max_steps"):
+        HumanoidStandEnv(gait_startup_steps=20, gait_startup_max_steps=10)
+    with pytest.raises(ValueError, match="gait_startup_ramp_steps"):
+        HumanoidStandEnv(gait_startup_ramp_steps=-1)
     env.close()
+
+
+def test_gait_startup_waits_for_settling_but_has_a_maximum_hold() -> None:
+    env = HumanoidStandEnv(
+        gait_startup_steps=2,
+        gait_startup_max_steps=4,
+        gait_startup_ramp_steps=0,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.06, 0.0])})
+    env._step_count = 2
+    env.data.qvel[0] = 1.0
+
+    env._update_gait_startup()
+
+    assert env._gait_engagement_step is None
+    env._step_count = 4
+    env._gait_phase = 1.0
+    env._update_gait_startup()
+    assert env._gait_engagement_step == 4
+    assert env._gait_phase == pytest.approx(1.5 * np.pi)
+    assert env._gait_activation_scale() == 1.0
+    env.close()
+
+
+def test_observation_reports_full_gait_activation_after_handoff() -> None:
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        gait_startup_steps=0,
+        gait_startup_max_steps=0,
+        gait_startup_ramp_steps=1,
+        max_episode_steps=2,
+    )
+    env.reset(seed=0, options={"command": np.array([0.03, 0.0])})
+
+    observation, _, _, _, _ = env.step(np.zeros(env.action_space.shape))
+
+    assert observation[-3] == 1.0
+    env.close()
+
+
+def test_gait_start_phase_is_normalized_and_finite() -> None:
+    env = HumanoidStandEnv(gait_start_phase=2.5 * np.pi, max_episode_steps=2)
+    assert env.gait_start_phase == pytest.approx(0.5 * np.pi)
+    env.close()
+
+    with pytest.raises(ValueError, match="gait_start_phase"):
+        HumanoidStandEnv(gait_start_phase=np.inf)

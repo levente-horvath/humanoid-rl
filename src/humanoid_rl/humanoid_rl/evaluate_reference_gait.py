@@ -24,6 +24,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lateral-correction-limit", type=float, default=0.0684)
     parser.add_argument("--forward-lean", type=float, default=0.0071)
     parser.add_argument("--startup-steps", type=int, default=25)
+    parser.add_argument("--startup-max-steps", type=int, default=200)
+    parser.add_argument("--startup-ramp-steps", type=int, default=5)
+    parser.add_argument("--start-phase", type=float, default=1.5 * np.pi)
     parser.add_argument("--action-blend", type=float, default=0.2526)
     parser.add_argument("--arm-amplitude", type=float, default=0.0)
     parser.add_argument("--summary-json", type=Path, default=None)
@@ -60,6 +63,9 @@ def main() -> None:
         gait_lateral_correction_limit=args.lateral_correction_limit,
         gait_forward_lean=args.forward_lean,
         gait_startup_steps=args.startup_steps,
+        gait_startup_max_steps=args.startup_max_steps,
+        gait_startup_ramp_steps=args.startup_ramp_steps,
+        gait_start_phase=args.start_phase,
         gait_arm_amplitude=args.arm_amplitude,
         action_blend=args.action_blend,
         max_episode_steps=args.steps,
@@ -113,6 +119,9 @@ def main() -> None:
             "lateral_correction_limit": args.lateral_correction_limit,
             "forward_lean": args.forward_lean,
             "startup_steps": args.startup_steps,
+            "startup_max_steps": args.startup_max_steps,
+            "startup_ramp_steps": args.startup_ramp_steps,
+            "start_phase": args.start_phase,
             "arm_amplitude": args.arm_amplitude,
             "action_blend": args.action_blend,
         },
