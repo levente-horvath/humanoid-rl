@@ -32,6 +32,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--disturbance-force-scale", type=float, default=0.0)
     parser.add_argument("--disturbance-interval-steps", type=int, default=0)
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
+    parser.add_argument(
+        "--action-mode",
+        choices=("joint", "structured"),
+        default="joint",
+    )
     parser.add_argument("--action-scale", type=float, default=0.25)
     parser.add_argument("--max-steps", type=int, default=1_000)
     parser.add_argument("--min-success-rate", type=float, default=0.8)
@@ -77,6 +82,7 @@ def main() -> None:
             command_yaw=0.0,
             sample_command=False,
             clean_reset=False,
+            action_mode=args.action_mode,
             action_scale=args.action_scale,
             max_steps=args.max_steps,
             deterministic=True,

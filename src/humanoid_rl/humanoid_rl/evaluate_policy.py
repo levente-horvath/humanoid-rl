@@ -5,6 +5,9 @@ import warnings
 
 import numpy as np
 
+from humanoid_rl.evaluate_reference_gait import count_support_alternations
+from humanoid_rl.env import LOCOMOTION_COMMAND_THRESHOLD
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -78,11 +81,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--disturbance-interval-steps", type=int, default=0)
     parser.add_argument("--disturbance-duration-steps", type=int, default=1)
     parser.add_argument(
+        "--action-mode",
+        choices=("joint", "structured"),
+        default="joint",
+    )
+    parser.add_argument(
         "--action-scale",
         type=float,
         default=0.25,
         help="Scale applied to policy actions before converting them to joint targets.",
     )
+    parser.add_argument("--sagittal-action-ratio", type=float, default=1.0)
     parser.add_argument(
         "--max-steps",
         type=int,
@@ -131,6 +140,16 @@ def summarize_episodes(
     forward_distances = [float(episode.get("forward_distance", 0.0)) for episode in episodes]
     lateral_displacements = [float(episode.get("lateral_displacement", 0.0)) for episode in episodes]
     mean_forward_velocities = [float(episode.get("mean_forward_velocity", 0.0)) for episode in episodes]
+    second_half_forward_velocities = [
+        float(episode.get("second_half_forward_velocity", 0.0)) for episode in episodes
+    ]
+    mean_velocity_tracking_errors = [
+        abs(
+            float(episode.get("mean_forward_velocity", 0.0))
+            - float(episode.get("command", [0.0, 0.0])[0])
+        )
+        for episode in episodes
+    ]
     mean_abs_velocity_errors = [
         float(episode.get("mean_abs_velocity_error", 0.0)) for episode in episodes
     ]
@@ -139,11 +158,43 @@ def summarize_episodes(
     ]
     mean_abs_command_x = [abs(float(episode.get("command", [0.0, 0.0])[0])) for episode in episodes]
     mean_abs_command_yaw = [abs(float(episode.get("command", [0.0, 0.0])[1])) for episode in episodes]
-    tracking_successes = [
-        bool(episode.get("mean_abs_velocity_error", 0.0) <= 0.15)
-        and bool(episode.get("mean_abs_yaw_rate_error", 0.0) <= 0.2)
-        for episode in episodes
+    support_alternations = [int(episode.get("support_alternations", 0)) for episode in episodes]
+    second_half_support_alternations = [
+        int(episode.get("second_half_support_alternations", 0)) for episode in episodes
     ]
+    single_support_steps = [int(episode.get("single_support_steps", 0)) for episode in episodes]
+    second_half_single_support_steps = [
+        int(episode.get("second_half_single_support_steps", 0)) for episode in episodes
+    ]
+    tracking_successes = []
+    locomotion_successes = []
+    for episode, velocity_tracking_error in zip(episodes, mean_velocity_tracking_errors):
+        command = episode.get("command", [0.0, 0.0])
+        velocity_tolerance = max(0.005, 0.5 * abs(float(command[0])))
+        yaw_rate_tolerance = max(0.1, 0.5 * abs(float(command[1])))
+        tracking_successes.append(
+            bool(velocity_tracking_error <= velocity_tolerance)
+            and bool(episode.get("mean_abs_yaw_rate_error", 0.0) <= yaw_rate_tolerance)
+        )
+        locomotion_successes.append(
+            abs(float(command[0])) <= LOCOMOTION_COMMAND_THRESHOLD
+            or (
+                int(episode.get("second_half_support_alternations", 0)) >= 1
+                and int(episode.get("second_half_single_support_steps", 0)) >= 10
+            )
+        )
+    task_successes = [
+        survival_success and tracking_success and locomotion_success
+        for survival_success, tracking_success, locomotion_success in zip(
+            successes, tracking_successes, locomotion_successes
+        )
+    ]
+    survivor_indices = [index for index, success in enumerate(successes) if success]
+
+    def survivor_mean(values: list[float] | list[int]) -> float:
+        if not survivor_indices:
+            return 0.0
+        return float(np.mean([values[index] for index in survivor_indices]))
 
     return {
         "model_path": str(model_path),
@@ -162,13 +213,36 @@ def summarize_episodes(
         "fall_rate": float(np.mean(falls)),
         "success_rate": float(np.mean(successes)),
         "tracking_success_rate": float(np.mean(tracking_successes)),
+        "locomotion_success_rate": float(np.mean(locomotion_successes)),
+        "task_success_rate": float(np.mean(task_successes)),
         "mean_forward_distance": float(np.mean(forward_distances)),
         "mean_lateral_displacement": float(np.mean(lateral_displacements)),
         "mean_forward_velocity": float(np.mean(mean_forward_velocities)),
+        "mean_surviving_forward_distance": survivor_mean(forward_distances),
+        "mean_surviving_forward_velocity": survivor_mean(mean_forward_velocities),
+        "mean_second_half_forward_velocity": float(
+            np.mean(second_half_forward_velocities)
+        ),
+        "mean_surviving_second_half_forward_velocity": survivor_mean(
+            second_half_forward_velocities
+        ),
+        "mean_surviving_velocity_tracking_error": survivor_mean(
+            mean_velocity_tracking_errors
+        ),
+        "mean_surviving_support_alternations": survivor_mean(support_alternations),
+        "mean_velocity_tracking_error": float(np.mean(mean_velocity_tracking_errors)),
         "mean_abs_velocity_error": float(np.mean(mean_abs_velocity_errors)),
         "mean_abs_yaw_rate_error": float(np.mean(mean_abs_yaw_rate_errors)),
         "mean_abs_command_x": float(np.mean(mean_abs_command_x)),
         "mean_abs_command_yaw": float(np.mean(mean_abs_command_yaw)),
+        "mean_support_alternations": float(np.mean(support_alternations)),
+        "mean_second_half_support_alternations": float(
+            np.mean(second_half_support_alternations)
+        ),
+        "mean_single_support_steps": float(np.mean(single_support_steps)),
+        "mean_second_half_single_support_steps": float(
+            np.mean(second_half_single_support_steps)
+        ),
         "episodes_data": episodes,
     }
 
@@ -189,9 +263,11 @@ def evaluate_model_path(
     command_yaw: float,
     sample_command: bool,
     clean_reset: bool,
+    action_mode: str,
     action_scale: float,
     max_steps: int,
     deterministic: bool,
+    sagittal_action_ratio: float = 1.0,
     reset_noise_scale: float | None = None,
     base_xy_noise_scale: float | None = None,
     base_tilt_noise_scale: float | None = None,
@@ -227,7 +303,9 @@ def evaluate_model_path(
     for episode_index in range(episodes):
         env_kwargs = {
             "max_episode_steps": max_steps,
+            "action_mode": action_mode,
             "action_scale": action_scale,
+            "sagittal_action_ratio": sagittal_action_ratio,
             "disturbance_force_scale": disturbance_force_scale,
             "disturbance_interval_steps": disturbance_interval_steps,
             "disturbance_duration_steps": disturbance_duration_steps,
@@ -255,11 +333,18 @@ def evaluate_model_path(
         total_reward = 0.0
         terminated = False
         truncated = False
+        contact_history: list[tuple[float, float]] = []
+        velocity_history: list[float] = []
 
         while not terminated and not truncated:
             action, _ = model.predict(observation, deterministic=deterministic)
             observation, reward, terminated, truncated, info = env.step(action)
             total_reward += reward
+            contact_history.append(tuple(info["foot_contacts"]))
+            velocity_history.append(float(env.data.qvel[0]))
+
+        second_half_contacts = contact_history[len(contact_history) // 2 :]
+        second_half_velocities = velocity_history[len(velocity_history) // 2 :]
 
         episodes_data.append(
             {
@@ -277,9 +362,21 @@ def evaluate_model_path(
                 "forward_distance": info["forward_distance"],
                 "lateral_displacement": info["lateral_displacement"],
                 "mean_forward_velocity": info["mean_forward_velocity"],
+                "second_half_forward_velocity": float(np.mean(second_half_velocities)),
                 "mean_abs_velocity_error": info["mean_abs_velocity_error"],
                 "mean_abs_yaw_rate_error": info["mean_abs_yaw_rate_error"],
                 "disturbance_count": info["disturbance_count"],
+                "support_alternations": count_support_alternations(contact_history),
+                "second_half_support_alternations": count_support_alternations(
+                    second_half_contacts
+                ),
+                "single_support_steps": sum(
+                    contact in ((1.0, 0.0), (0.0, 1.0)) for contact in contact_history
+                ),
+                "second_half_single_support_steps": sum(
+                    contact in ((1.0, 0.0), (0.0, 1.0))
+                    for contact in second_half_contacts
+                ),
             }
         )
         env.close()
@@ -299,6 +396,8 @@ def evaluate_model_path(
         "base_tilt_noise_scale": base_tilt_noise_scale,
         "push_velocity_scale": push_velocity_scale,
     }
+    summary["sagittal_action_ratio"] = sagittal_action_ratio
+    summary["action_mode"] = action_mode
     summary["disturbance"] = {
         "force_scale": disturbance_force_scale,
         "interval_steps": disturbance_interval_steps,
@@ -325,7 +424,9 @@ def main() -> None:
             command_yaw=args.command_yaw,
             sample_command=args.sample_command,
             clean_reset=args.clean_reset,
+            action_mode=args.action_mode,
             action_scale=args.action_scale,
+            sagittal_action_ratio=args.sagittal_action_ratio,
             reset_noise_scale=args.reset_noise_scale,
             base_xy_noise_scale=args.base_xy_noise_scale,
             base_tilt_noise_scale=args.base_tilt_noise_scale,

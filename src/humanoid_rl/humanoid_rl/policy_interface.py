@@ -80,7 +80,7 @@ JOINT_LIMITS_HIGH = np.array(
     dtype=np.float64,
 )
 
-OBSERVATION_DIM = len(JOINT_NAMES) * 2 + 4 + 3 + 2
+OBSERVATION_DIM = len(JOINT_NAMES) * 2 + 4 + 3 + 1 + 3 + 2 + 6 + 2 + 2 + 1 + 2
 
 
 def build_policy_observation(
@@ -88,16 +88,30 @@ def build_policy_observation(
     joint_positions: np.ndarray,
     joint_velocities: np.ndarray,
     base_quaternion: np.ndarray,
+    base_linear_velocity: np.ndarray,
+    filtered_forward_velocity: float,
     base_angular_velocity: np.ndarray,
+    base_position_offset: np.ndarray,
+    foot_positions: np.ndarray,
+    foot_contacts: np.ndarray,
     command: np.ndarray,
+    gait_activation: float,
+    gait_clock: np.ndarray,
 ) -> np.ndarray:
     return np.concatenate(
         [
             np.asarray(joint_positions, dtype=np.float64),
             np.asarray(joint_velocities, dtype=np.float64),
             np.asarray(base_quaternion, dtype=np.float64),
+            np.asarray(base_linear_velocity, dtype=np.float64),
+            np.asarray([filtered_forward_velocity], dtype=np.float64),
             np.asarray(base_angular_velocity, dtype=np.float64),
+            np.asarray(base_position_offset, dtype=np.float64),
+            np.asarray(foot_positions, dtype=np.float64),
+            np.asarray(foot_contacts, dtype=np.float64),
             np.asarray(command, dtype=np.float64),
+            np.asarray([gait_activation], dtype=np.float64),
+            np.asarray(gait_clock, dtype=np.float64),
         ]
     )
 
