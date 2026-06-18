@@ -77,6 +77,27 @@ def test_checkpoint_score_requires_guardrails_before_task_optimization() -> None
     assert feasible > unsafe
 
 
+def test_checkpoint_score_preserves_margin_above_guardrails() -> None:
+    robust = checkpoint_score(
+        _summary(
+            success_rate=0.7,
+            locomotion_success_rate=0.9,
+            task_success_rate=0.2,
+            mean_surviving_second_half_forward_velocity=0.01,
+        )
+    )
+    marginal = checkpoint_score(
+        _summary(
+            success_rate=0.5,
+            locomotion_success_rate=0.8,
+            task_success_rate=0.2,
+            mean_surviving_second_half_forward_velocity=0.01,
+        )
+    )
+
+    assert robust > marginal
+
+
 @pytest.mark.parametrize(
     ("training_progress", "expected"),
     [(0.0, 0.0), (0.25, 0.5), (0.5, 1.0), (0.75, 1.0)],

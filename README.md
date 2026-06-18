@@ -145,10 +145,10 @@ Run the guarded `0.03 m/s` robustness curriculum:
   --gae-lambda 0.97 \
   --log-std-init -2.5 \
   --rollout-steps 1000 \
-  --eval-episodes 20 \
-  --eval-interval 10000 \
-  --eval-patience 5 \
-  --checkpoint-eval-episodes 20 \
+  --eval-episodes 100 \
+  --eval-interval 20000 \
+  --eval-patience 3 \
+  --checkpoint-eval-episodes 100 \
   --model-out artifacts/ppo_humanoid_walk_latest \
   --best-model-out artifacts/ppo_humanoid_walk_best \
   --eval-history-json artifacts/ppo_humanoid_walk_history.json \
@@ -189,15 +189,15 @@ Resets are neutral: commands do not inject initial torso lean or forward
 velocity. Startup waits at least 25 steps for torso tilt and base motion to
 settle, forces engagement by step 200, and begins from the empirically safer
 `3*pi/2` gait phase. On a clean reset, the zero-residual reference survives
-1,000 steps with 9 support alternations and 162 single-support frames, moves
-14.9 cm forward, and drifts 1.6 cm laterally. It survives 3,000 steps, but speed
-decays to `0.0046 m/s` and late support alternation stops, so this remains a slow
-gait rather than solved walking.
+1,000 steps with 12 support alternations, moves 18.0 cm forward, and drifts
+2.6 mm laterally. It survives 3,000 steps, travels 31.9 cm, and retains 18
+second-half support alternations. This is sustained stepping, but still slow.
 
 On an untouched 100-seed randomized benchmark at `0.03 m/s`, zero residual
-achieves 46% survival, 82% locomotion, and 8% complete task success. The
-command-curriculum checkpoint reaches 53%, 86%, and 13%, with 26% tracking
-success and 9.5 cm mean survivor distance. Robust `0.03 m/s` performance is
+achieves 58% survival, 83% locomotion, 32% tracking, and 18% complete task
+success. The high-confidence command-curriculum checkpoint reaches 60%, 82%,
+37%, and 23%. Survivor speed is `0.0109 m/s`, with `0.0091 m/s` sustained in
+the second half. Robust `0.03 m/s` performance is
 therefore the active gate before resuming toward `0.06 m/s`. A checkpoint must survive,
 track episode mean velocity, and sustain support changes; standing still,
 rocking, shuffling, or briefly moving before a fall does not count.

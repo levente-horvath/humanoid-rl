@@ -82,12 +82,12 @@ contacts, while the reference uses foot-space swing targets, planar leg IK, and
 lateral weight transfer plus a small command-directed center-of-mass lean.
 Neutral resets do not inject command-dependent lean or velocity. The
 zero-residual reference uses a state-based startup hold and enters at the safer
-`3*pi/2` gait phase. It survives 1,000 clean steps, changes support 9 times, and
-averages `0.0149 m/s`. It survives 3,000 clean steps, although speed decays to
-`0.0046 m/s` and support alternation disappears late in the rollout. On an
-untouched 100-seed randomized benchmark at `0.03 m/s`, PPO improves survival
-from 46% to 53%, locomotion from 82% to 86%, and complete task success from 8%
-to 13%, while increasing survivor distance from 9.2 to 9.5 cm. Robust
+`3*pi/2` gait phase. It survives 1,000 clean steps, changes support 12 times, and
+averages `0.0180 m/s`. It survives 3,000 clean steps, travels 31.9 cm, and keeps
+18 second-half support alternations. On an untouched 100-seed randomized
+benchmark at `0.03 m/s`, PPO improves survival from 58% to 60%, tracking from
+32% to 37%, and complete task success from 18% to 23%; locomotion remains
+roughly flat at 82-83%. Survivor second-half speed is `0.0091 m/s`. Robust
 `0.03 m/s` performance is therefore the active frontier before `0.06 m/s`
 tracking. PPO now uses scaled rewards,
 full-episode rollouts, a gait-cycle
@@ -96,6 +96,8 @@ checkpoints. A reset curriculum now closes the gap between the clean reference
 and ordinary noisy starts, with checkpoint evaluation on a disjoint seed range.
 Command speed ramps from `0.01` to `0.03 m/s`; survival and locomotion are hard
 checkpoint guardrails, followed by task success and survivor second-half speed.
+Checkpoint selection uses 100 episodes on held-out seeds to reduce selection
+noise.
 The policy observes gait-reference activation so it can distinguish startup
 recovery from active stepping. Gate 4
 also caps progress credit at commanded speed to reject ballistic reward

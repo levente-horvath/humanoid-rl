@@ -56,23 +56,18 @@ def checkpoint_score(
     return float(
         2_000_000.0
         + 1_000_000.0 * float(summary["task_success_rate"])
-        + 100_000.0 * float(summary["tracking_success_rate"])
-        + 1_000.0 * sustained_velocity
-        + 100.0
-        * float(
-            summary.get(
-                "mean_surviving_forward_velocity",
-                summary["mean_forward_velocity"],
-            )
-        )
-        - 100.0
+        + 100_000.0 * survival_rate
+        + 50_000.0 * locomotion_rate
+        + 10_000.0 * float(summary["tracking_success_rate"])
+        + 1_000_000.0 * sustained_velocity
+        - 1_000.0
         * float(
             summary.get(
                 "mean_surviving_velocity_tracking_error",
                 summary["mean_velocity_tracking_error"],
             )
         )
-        - 10.0 * float(summary["mean_lateral_displacement"])
+        - 100.0 * float(summary["mean_lateral_displacement"])
     )
 
 
