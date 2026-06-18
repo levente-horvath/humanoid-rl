@@ -1,0 +1,104 @@
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+
+import numpy as np
+
+from humanoid_rl.env import HumanoidStandEnv
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Evaluate the phase reference using zero residual policy actions."
+    )
+    parser.add_argument("--steps", type=int, default=1_000)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--command-x", type=float, default=0.06)
+    parser.add_argument("--gait-period", type=float, default=1.8)
+    parser.add_argument("--hip-amplitude", type=float, default=0.0)
+    parser.add_argument("--knee-amplitude", type=float, default=0.08)
+    parser.add_argument("--ankle-amplitude", type=float, default=0.02)
+    parser.add_argument("--arm-amplitude", type=float, default=0.0)
+    parser.add_argument("--summary-json", type=Path, default=None)
+    return parser.parse_args()
+
+
+def count_support_alternations(contacts: list[tuple[float, float]]) -> int:
+    support_sides = [
+        0 if contact == (0.0, 1.0) else 1
+        for contact in contacts
+        if contact in ((0.0, 1.0), (1.0, 0.0))
+    ]
+    compressed = [
+        side
+        for index, side in enumerate(support_sides)
+        if index == 0 or side != support_sides[index - 1]
+    ]
+    return max(0, len(compressed) - 1)
+
+
+def main() -> None:
+    args = parse_args()
+    env = HumanoidStandEnv(
+        reset_noise_scale=0.0,
+        base_xy_noise_scale=0.0,
+        base_tilt_noise_scale=0.0,
+        push_velocity_scale=0.0,
+        gait_period=args.gait_period,
+        gait_hip_amplitude=args.hip_amplitude,
+        gait_knee_amplitude=args.knee_amplitude,
+        gait_ankle_amplitude=args.ankle_amplitude,
+        gait_arm_amplitude=args.arm_amplitude,
+        max_episode_steps=args.steps,
+    )
+    observation, info = env.reset(
+        seed=args.seed,
+        options={"command": np.array([args.command_x, 0.0], dtype=np.float64)},
+    )
+    contacts: list[tuple[float, float]] = []
+    max_foot_heights = np.asarray(info["foot_heights"], dtype=np.float64)
+    terminated = False
+    truncated = False
+
+    while not terminated and not truncated:
+        observation, _, terminated, truncated, info = env.step(
+            np.zeros(env.action_space.shape, dtype=np.float64)
+        )
+        contacts.append(tuple(info["foot_contacts"]))
+        max_foot_heights = np.maximum(max_foot_heights, info["foot_heights"])
+
+    contact_counts = Counter(contacts)
+    payload = {
+        "steps_executed": info["step_count"],
+        "terminated": terminated,
+        "truncated": truncated,
+        "support_alternations": count_support_alternations(contacts),
+        "single_support_steps": contact_counts[(1.0, 0.0)]
+        + contact_counts[(0.0, 1.0)],
+        "left_only_support_steps": contact_counts[(1.0, 0.0)],
+        "right_only_support_steps": contact_counts[(0.0, 1.0)],
+        "max_foot_heights": max_foot_heights.tolist(),
+        "forward_distance": info["forward_distance"],
+        "lateral_displacement": info["lateral_displacement"],
+        "final_torso_height": info["torso_height"],
+        "final_upright_cosine": info["upright_cosine"],
+        "reference": {
+            "command_x": args.command_x,
+            "gait_period": args.gait_period,
+            "hip_amplitude": args.hip_amplitude,
+            "knee_amplitude": args.knee_amplitude,
+            "ankle_amplitude": args.ankle_amplitude,
+            "arm_amplitude": args.arm_amplitude,
+        },
+    }
+    env.close()
+
+    if args.summary_json is not None:
+        args.summary_json.parent.mkdir(parents=True, exist_ok=True)
+        args.summary_json.write_text(json.dumps(payload, indent=2, sort_keys=True))
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

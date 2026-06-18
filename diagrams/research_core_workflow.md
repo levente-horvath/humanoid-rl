@@ -15,12 +15,17 @@ flowchart TD
     view["View behavior<br/>./scripts/play_policy.sh"]
     decision{"Standing baseline stable?"}
     archive["Keep checkpoint and notes<br/>artifacts/ + evaluation JSON"]
-    defer["Defer walking/Gazebo/ROS<br/>until standing is boringly stable"]
+    command["Fixed low-speed command<br/>0.06 m/s, zero yaw"]
+    command_gate{"Survives and tracks?"}
+    next_speed["Try the next controlled speed"]
 
     setup --> verify --> smoke --> inspect --> decision
     decision -- "No" --> tune --> smoke
     decision -- "Maybe" --> train --> evaluate --> view --> decision
-    decision -- "Yes" --> archive --> defer
+    decision -- "Yes" --> archive --> command --> evaluate
+    evaluate --> command_gate
+    command_gate -- "No" --> tune
+    command_gate -- "Yes" --> next_speed
 ```
 
 ## How To Read It

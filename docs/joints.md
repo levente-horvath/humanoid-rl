@@ -43,3 +43,17 @@ This gives us enough structure to start locomotion work while avoiding early com
 - Arm joints are present so the morphology already has stabilization degrees of freedom, even if locomotion initially ignores them.
 - Yaw joints are intentionally omitted from the first model to reduce control complexity.
 - The torso is the root body in both URDF and MuJoCo.
+
+## Policy Observation Order
+
+The current 42-value observation is ordered as:
+
+1. 14 joint positions
+2. 14 joint velocities
+3. base quaternion (`w`, `x`, `y`, `z`)
+4. base linear velocity (`x`, `y`, `z`) in the MuJoCo world frame
+5. base angular velocity (`x`, `y`, `z`)
+6. forward-velocity and yaw-rate commands
+7. gait clock (`sin(phase)`, `cos(phase)`)
+
+Changing this order or size invalidates existing PPO checkpoints.

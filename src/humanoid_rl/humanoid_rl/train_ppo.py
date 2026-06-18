@@ -92,6 +92,14 @@ def parse_args() -> argparse.Namespace:
         help="Initial log standard deviation for PPO's Gaussian action distribution.",
     )
     parser.add_argument(
+        "--learning-rate",
+        type=float,
+        default=3e-4,
+        help="PPO learning rate. Use a smaller value for checkpoint continuation.",
+    )
+    parser.add_argument("--gamma", type=float, default=0.99, help="PPO reward discount factor.")
+    parser.add_argument("--gae-lambda", type=float, default=0.95, help="GAE lambda.")
+    parser.add_argument(
         "--eval-episodes",
         type=int,
         default=5,
@@ -283,7 +291,15 @@ def main() -> None:
     if args.resume_from is not None:
         if not args.resume_from.exists():
             raise SystemExit(f"Checkpoint not found: {args.resume_from}")
-        model = PPO.load(str(args.resume_from), env=train_env)
+        model = PPO.load(
+            str(args.resume_from),
+            env=train_env,
+            custom_objects={
+                "learning_rate": args.learning_rate,
+                "gamma": args.gamma,
+                "gae_lambda": args.gae_lambda,
+            },
+        )
     else:
         model = PPO(
             policy="MlpPolicy",
@@ -292,9 +308,9 @@ def main() -> None:
             seed=args.seed,
             n_steps=256,
             batch_size=64,
-            learning_rate=3e-4,
-            gamma=0.99,
-            gae_lambda=0.95,
+            learning_rate=args.learning_rate,
+            gamma=args.gamma,
+            gae_lambda=args.gae_lambda,
             policy_kwargs=policy_kwargs,
         )
     model.learn(
@@ -368,6 +384,9 @@ def main() -> None:
         "clean_reset": args.clean_reset,
         "action_scale": args.action_scale,
         "log_std_init": args.log_std_init,
+        "learning_rate": args.learning_rate,
+        "gamma": args.gamma,
+        "gae_lambda": args.gae_lambda,
         "resume_from": str(args.resume_from) if args.resume_from is not None else None,
         "disturbance": {
             "force_scale": args.disturbance_force_scale,

@@ -74,6 +74,13 @@ Exit criteria:
 - fixed low-speed commands can be evaluated one at a time
 - command tracking is measured, not inferred from reward alone
 - standing performance does not regress silently
+- task success requires both survival and command tracking
+- the first walking target is fixed at `0.06 m/s` with no yaw command
+
+Current status: the observation, gait clock, residual reference, and evaluator
+support this experiment. The zero-residual reference now survives 1,000 steps
+and changes support side, but does not yet track forward velocity. No trained
+checkpoint has passed Gate 4 yet.
 
 Only after these gates pass should we reintroduce orchestration around longer
 runs or cross-simulator playback.

@@ -56,6 +56,7 @@ def test_summarize_episodes_aggregates_metrics() -> None:
     assert summary["fall_rate"] == 0.5
     assert summary["success_rate"] == 0.5
     assert summary["tracking_success_rate"] == 0.5
+    assert summary["task_success_rate"] == 0.5
     assert summary["mean_forward_distance"] == pytest.approx(1.0)
     assert summary["mean_lateral_displacement"] == pytest.approx(0.12)
     assert summary["mean_forward_velocity"] == pytest.approx(0.115)
@@ -74,3 +75,29 @@ def test_summarize_episodes_rejects_empty_input() -> None:
             sample_command=False,
             max_steps=100,
         )
+
+
+def test_tracking_success_requires_movement_for_small_forward_command() -> None:
+    episode = {
+        "steps_executed": 100,
+        "terminated": False,
+        "truncated": True,
+        "total_reward": 100.0,
+        "final_torso_height": 0.91,
+        "final_upright_cosine": 1.0,
+        "command": [0.1, 0.0],
+        "mean_abs_velocity_error": 0.08,
+        "mean_abs_yaw_rate_error": 0.0,
+    }
+
+    summary = summarize_episodes(
+        [episode],
+        model_path=Path("/tmp/policy.zip"),
+        deterministic=True,
+        sample_command=False,
+        max_steps=100,
+    )
+
+    assert summary["success_rate"] == 1.0
+    assert summary["tracking_success_rate"] == 0.0
+    assert summary["task_success_rate"] == 0.0

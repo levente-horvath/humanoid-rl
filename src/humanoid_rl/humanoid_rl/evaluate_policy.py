@@ -139,10 +139,18 @@ def summarize_episodes(
     ]
     mean_abs_command_x = [abs(float(episode.get("command", [0.0, 0.0])[0])) for episode in episodes]
     mean_abs_command_yaw = [abs(float(episode.get("command", [0.0, 0.0])[1])) for episode in episodes]
-    tracking_successes = [
-        bool(episode.get("mean_abs_velocity_error", 0.0) <= 0.15)
-        and bool(episode.get("mean_abs_yaw_rate_error", 0.0) <= 0.2)
-        for episode in episodes
+    tracking_successes = []
+    for episode in episodes:
+        command = episode.get("command", [0.0, 0.0])
+        velocity_tolerance = max(0.05, 0.5 * abs(float(command[0])))
+        yaw_rate_tolerance = max(0.1, 0.5 * abs(float(command[1])))
+        tracking_successes.append(
+            bool(episode.get("mean_abs_velocity_error", 0.0) <= velocity_tolerance)
+            and bool(episode.get("mean_abs_yaw_rate_error", 0.0) <= yaw_rate_tolerance)
+        )
+    task_successes = [
+        survival_success and tracking_success
+        for survival_success, tracking_success in zip(successes, tracking_successes)
     ]
 
     return {
@@ -162,6 +170,7 @@ def summarize_episodes(
         "fall_rate": float(np.mean(falls)),
         "success_rate": float(np.mean(successes)),
         "tracking_success_rate": float(np.mean(tracking_successes)),
+        "task_success_rate": float(np.mean(task_successes)),
         "mean_forward_distance": float(np.mean(forward_distances)),
         "mean_lateral_displacement": float(np.mean(lateral_displacements)),
         "mean_forward_velocity": float(np.mean(mean_forward_velocities)),

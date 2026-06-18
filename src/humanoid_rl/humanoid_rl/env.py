@@ -34,6 +34,8 @@ DEFAULT_COMMAND_BOUNDS = {
     "yaw_rate": (-0.6, 0.6),
 }
 NOMINAL_TORSO_HEIGHT = 0.91
+MIN_TORSO_HEIGHT = 0.70
+MIN_UPRIGHT_COSINE = 0.60
 RESET_POSE = STAND_POSITIONS.copy()
 
 
@@ -93,6 +95,11 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         disturbance_force_scale: float = 0.0,
         disturbance_interval_steps: int = 0,
         disturbance_duration_steps: int = 1,
+        gait_period: float = 1.8,
+        gait_hip_amplitude: float = 0.0,
+        gait_knee_amplitude: float = 0.08,
+        gait_ankle_amplitude: float = 0.02,
+        gait_arm_amplitude: float = 0.0,
         action_blend: float = 0.25,
         action_scale: float = 0.25,
         max_episode_steps: int = 1_000,
@@ -113,6 +120,21 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self.disturbance_force_scale = disturbance_force_scale
         self.disturbance_interval_steps = disturbance_interval_steps
         self.disturbance_duration_steps = disturbance_duration_steps
+        if gait_period <= 0.0:
+            raise ValueError("gait_period must be positive")
+        self.gait_period = gait_period
+        gait_amplitudes = {
+            "gait_hip_amplitude": gait_hip_amplitude,
+            "gait_knee_amplitude": gait_knee_amplitude,
+            "gait_ankle_amplitude": gait_ankle_amplitude,
+            "gait_arm_amplitude": gait_arm_amplitude,
+        }
+        if any(value < 0.0 for value in gait_amplitudes.values()):
+            raise ValueError("gait reference amplitudes must be non-negative")
+        self.gait_hip_amplitude = gait_hip_amplitude
+        self.gait_knee_amplitude = gait_knee_amplitude
+        self.gait_ankle_amplitude = gait_ankle_amplitude
+        self.gait_arm_amplitude = gait_arm_amplitude
         self.action_blend = action_blend
         self.action_scale = action_scale
         self.max_episode_steps = max_episode_steps
@@ -160,6 +182,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._disturbance_count = 0
         self._active_disturbance_force = np.zeros(3, dtype=np.float64)
         self._applied_disturbance_force = np.zeros(3, dtype=np.float64)
+        self._gait_phase = 0.0
 
     def reset(
         self,
@@ -200,6 +223,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         self._disturbance_count = 0
         self._active_disturbance_force.fill(0.0)
         self._applied_disturbance_force.fill(0.0)
+        self._gait_phase = 0.0
 
         observation = self._get_observation()
         info = self._build_info(terminated=False, truncated=False)
@@ -209,6 +233,8 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         clipped_action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         effective_action = clipped_action * float(np.clip(self.action_scale, 0.0, 1.0))
         desired_targets = normalized_action_to_joint_positions(effective_action)
+        desired_targets += self._gait_reference_offsets()
+        desired_targets = np.clip(desired_targets, self.model.actuator_ctrlrange[:, 0], self.model.actuator_ctrlrange[:, 1])
         applied_targets = self._blend_action_targets(desired_targets)
         self.data.ctrl[:] = applied_targets
 
@@ -218,6 +244,10 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             mujoco.mj_step(self.model, self.data)
 
         self._step_count += 1
+        env_dt = self.model.opt.timestep * self.frame_skip
+        self._gait_phase = (self._gait_phase + 2.0 * np.pi * env_dt / self.gait_period) % (
+            2.0 * np.pi
+        )
 
         observation = self._get_observation()
         reward_terms = self._reward_terms(clipped_action)
@@ -230,7 +260,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         torso_height = float(self.data.qpos[2])
         upright_cosine = float(self._torso_up()[2])
-        terminated = torso_height < 0.55 or upright_cosine < 0.2
+        terminated = torso_height < MIN_TORSO_HEIGHT or upright_cosine < MIN_UPRIGHT_COSINE
         truncated = self._step_count >= self.max_episode_steps
 
         if self.render_mode == "human":
@@ -289,6 +319,14 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
 
         xy_position = self.data.qpos[:2].copy()
         xy_offset = xy_position - self._episode_start_xy
+        foot_contacts = self._foot_contacts()
+        foot_heights = np.array(
+            [
+                self.data.geom_xpos[self.left_foot_geom_id, 2],
+                self.data.geom_xpos[self.right_foot_geom_id, 2],
+            ],
+            dtype=np.float64,
+        )
         return {
             "reward_terms": reward_terms.as_dict(),
             "step_count": self._step_count,
@@ -303,7 +341,9 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
                 "linear_x": list(self.command_bounds["linear_x"]),
                 "yaw_rate": list(self.command_bounds["yaw_rate"]),
             },
-            "foot_contacts": self._foot_contacts().tolist(),
+            "foot_contacts": foot_contacts.tolist(),
+            "foot_heights": foot_heights.tolist(),
+            "desired_foot_contacts": self._desired_foot_contacts().tolist(),
             "x_position": float(xy_position[0]),
             "y_position": float(xy_position[1]),
             "forward_distance": float(xy_offset[0]),
@@ -313,6 +353,7 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             "mean_abs_yaw_rate_error": float(mean_abs_yaw_rate_error),
             "disturbance_count": self._disturbance_count,
             "applied_disturbance_force": self._applied_disturbance_force.copy().tolist(),
+            "gait_phase": self._gait_phase,
         }
 
     def _update_disturbance(self) -> None:
@@ -349,8 +390,13 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             joint_positions=self.data.qpos[7:].copy(),
             joint_velocities=self.data.qvel[6:].copy(),
             base_quaternion=self.data.qpos[3:7].copy(),
+            base_linear_velocity=self.data.qvel[:3].copy(),
             base_angular_velocity=self.data.qvel[3:6].copy(),
             command=self.command,
+            gait_clock=np.array(
+                [np.sin(self._gait_phase), np.cos(self._gait_phase)],
+                dtype=np.float64,
+            ),
         )
 
     def _reward_terms(self, action: np.ndarray) -> RewardTerms:
@@ -362,13 +408,12 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
         base_angular_velocity = self.data.qvel[3:6].copy()
         velocity_error = linear_x_velocity - float(self.command[0])
         yaw_rate_error = yaw_rate - float(self.command[1])
-        command_tracking = np.exp(-(3.0 * velocity_error**2 + 0.8 * yaw_rate_error**2))
+        command_tracking = np.exp(-(100.0 * velocity_error**2 + 2.0 * yaw_rate_error**2))
         control_cost = 0.08 * float(np.mean(np.square(action)))
         height_score = max(0.0, 1.0 - abs(torso_height - NOMINAL_TORSO_HEIGHT))
         foot_contacts = self._foot_contacts()
         support_count = float(np.sum(foot_contacts))
         command_speed = abs(float(self.command[0])) + 0.5 * abs(float(self.command[1]))
-        moving_command = command_speed > 0.05
         stability = float(
             np.exp(
                 -(
@@ -378,22 +423,25 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
                 )
             )
         )
-        direction = np.sign(float(self.command[0]))
         forward_progress = 0.0
-        if direction != 0.0:
-            forward_progress = float(
-                np.clip(direction * linear_x_velocity, 0.0, abs(float(self.command[0])) + 0.1)
+        if command_speed > 0.05:
+            desired_contacts = self._desired_foot_contacts()
+            contact_match = 1.0 - float(np.mean(np.abs(foot_contacts - desired_contacts)))
+            foot_heights = np.array(
+                [
+                    self.data.geom_xpos[self.left_foot_geom_id, 2],
+                    self.data.geom_xpos[self.right_foot_geom_id, 2],
+                ],
+                dtype=np.float64,
             )
-            forward_progress *= 0.5
-
-        if moving_command:
-            gait_balance = float(
-                np.exp(-((support_count - 1.0) ** 2)) * np.exp(-2.0 * max(0.0, 1.0 - support_count))
-            )
+            swing_index = int(np.argmin(desired_contacts))
+            clearance = float(np.clip((foot_heights[swing_index] - 0.02) / 0.05, 0.0, 1.0))
+            gait_balance = 0.25 * (0.7 * contact_match + 0.3 * clearance)
         else:
             gait_balance = 1.0 if support_count >= 1.0 else 0.0
 
-        pose_error = self.data.qpos[7:] - RESET_POSE
+        reference_pose = RESET_POSE + self._gait_reference_offsets()
+        pose_error = self.data.qpos[7:] - reference_pose
         pose_weight = float(np.exp(-7.5 * command_speed))
         pose_regularization = pose_weight * float(
             np.exp(-2.5 * float(np.mean(np.square(pose_error))))
@@ -411,6 +459,35 @@ class HumanoidStandEnv(gym.Env[np.ndarray, np.ndarray]):
             pose_regularization=pose_regularization,
             control_cost=control_cost,
             action_smoothness_cost=action_smoothness_cost,
+        )
+
+    def _gait_reference_offsets(self) -> np.ndarray:
+        offsets = np.zeros(self.joint_count, dtype=np.float64)
+        if abs(float(self.command[0])) <= 0.05:
+            return offsets
+
+        phase_sine = np.sin(self._gait_phase)
+        left_swing = max(0.0, -phase_sine)
+        right_swing = max(0.0, phase_sine)
+        direction = np.sign(float(self.command[0]))
+
+        offsets[1] = self.gait_hip_amplitude * direction * phase_sine
+        offsets[6] = -self.gait_hip_amplitude * direction * phase_sine
+        offsets[2] = self.gait_knee_amplitude * left_swing
+        offsets[7] = self.gait_knee_amplitude * right_swing
+        offsets[3] = self.gait_ankle_amplitude * left_swing
+        offsets[8] = self.gait_ankle_amplitude * right_swing
+        offsets[10] = -self.gait_arm_amplitude * direction * phase_sine
+        offsets[12] = self.gait_arm_amplitude * direction * phase_sine
+        return offsets
+
+    def _desired_foot_contacts(self) -> np.ndarray:
+        if abs(float(self.command[0])) <= 0.05:
+            return np.ones(2, dtype=np.float64)
+        left_stance = np.sin(self._gait_phase) >= 0.0
+        return np.array(
+            [float(left_stance), float(not left_stance)],
+            dtype=np.float64,
         )
 
     def _blend_action_targets(self, desired_targets: np.ndarray) -> np.ndarray:

@@ -79,6 +79,7 @@ Fine-tune the standing checkpoint against seeded horizontal force pulses:
 ./scripts/run_phase3_ppo.sh \
   --resume-from artifacts/ppo_humanoid_stand_lowstd_2k.zip \
   --total-timesteps 20000 \
+  --learning-rate 3e-5 \
   --disturbance-force-scale 150 \
   --disturbance-curriculum-start 50 \
   --disturbance-interval-steps 100 \
@@ -114,9 +115,24 @@ Open a trained checkpoint in the MuJoCo viewer:
   --hold-open
 ```
 
+Evaluate the phase reference without PPO residual actions:
+
+```bash
+./scripts/evaluate_reference_gait.sh \
+  --steps 1000 \
+  --summary-json artifacts/reference_gait_eval.json
+```
+
 ## Current Intent
 
-The next milestone is not a full walking pipeline. It is a boring, repeatable
-standing baseline with reward terms and failure modes that are easy to inspect.
-Walking commands remain available in the observation contract for experiments,
-but they are not treated as a mature baseline.
+Standing is now the regression baseline. The active experiment is one fixed
+`0.06 m/s` forward command with no yaw. The policy observation includes base
+linear velocity and a gait clock, and moving commands use a small alternating
+reference pose with PPO controlling the residual.
+
+The current conservative reference survives 1,000 steps and produces bilateral
+support transitions, but it is still a slow march with slight backward drift,
+not a forward walk. No walking checkpoint passes the controlled-command gate
+yet. A checkpoint must both survive the full horizon and remain within the
+command-relative tracking tolerance; standing still, rocking, or briefly
+moving before a fall does not count.
