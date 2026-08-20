@@ -119,3 +119,36 @@ def test_command_ranges_are_respected() -> None:
         _, info = env.reset(seed=seed)
         assert info["command"][0] == pytest.approx(0.4)
     env.close()
+
+
+def test_play_defaults_point_at_the_trainer_output() -> None:
+    # The policy acts on normalized observations, so the play script has to find
+    # the stats the trainer saved next to the checkpoint.
+    import sys
+    from unittest import mock
+
+    from humanoid_rl.g1.play import parse_args, resolve_vecnormalize_path
+    from humanoid_rl.g1.train import parse_args as train_parse_args
+
+    with mock.patch.object(sys, "argv", ["play"]):
+        play_args = parse_args()
+    with mock.patch.object(sys, "argv", ["train"]):
+        train_args = train_parse_args()
+
+    saved_by_trainer = train_args.model_out.with_name(
+        train_args.model_out.name + "_vecnormalize.pkl"
+    )
+    assert play_args.model_path == train_args.model_out.with_suffix(".zip")
+    assert resolve_vecnormalize_path(play_args) == saved_by_trainer
+
+
+def test_play_defaults_to_the_stock_physics_timestep() -> None:
+    import sys
+    from unittest import mock
+
+    from humanoid_rl.g1.play import parse_args
+
+    with mock.patch.object(sys, "argv", ["play"]):
+        args = parse_args()
+
+    assert args.physics_timestep == 0.002
