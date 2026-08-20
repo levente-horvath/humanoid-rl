@@ -24,3 +24,6 @@ checkpoints/
 wandb/
 videos/
 
+
+# Unitree models fetched via scripts/fetch_unitree_model.sh (large binary meshes)
+src/humanoid_rl/humanoid_rl/models/unitree_*/
