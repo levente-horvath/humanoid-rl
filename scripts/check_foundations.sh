@@ -23,7 +23,13 @@ python3 -m py_compile \
   src/humanoid_rl/humanoid_rl/policy_interface.py \
   src/humanoid_rl/humanoid_rl/train.py \
   src/humanoid_rl/humanoid_rl/train_ppo.py \
+  src/humanoid_rl/humanoid_rl/g1/__init__.py \
+  src/humanoid_rl/humanoid_rl/g1/env.py \
+  src/humanoid_rl/humanoid_rl/g1/model.py \
+  src/humanoid_rl/humanoid_rl/g1/play.py \
+  src/humanoid_rl/humanoid_rl/g1/train.py \
   src/humanoid_rl/test/test_env.py \
+  src/humanoid_rl/test/test_g1_walk.py \
   src/humanoid_rl/test/test_evaluate_policy.py \
   src/humanoid_rl/test/test_evaluate_reference_gait.py \
   src/humanoid_rl/test/test_gait.py \
