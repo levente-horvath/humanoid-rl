@@ -46,6 +46,28 @@ The remaining terms are costs: vertical and roll/pitch motion, orientation,
 base height deviation, action rate, joint velocity, joint-limit violation, and
 foot slip while loaded.
 
+## Result
+
+Trained for 20M steps at 0.5 m/s +- 0.2, evaluated over 20 held-out episodes of
+20 s each:
+
+| | |
+| --- | --- |
+| Survival | 100% (20/20 full episodes) |
+| Commanded / achieved velocity | 0.500 / 0.487 m/s |
+| Mean velocity error | 0.028 m/s |
+| Distance per episode | 9.15 m |
+
+The gait is a walk rather than a shuffle: 93.6% of steps are single support,
+with 45 support alternations over 20 s, a 0.1-0.3% flight fraction, and base
+height held at 0.761 m. Command tracking holds across the range, with errors of
+0.002 to 0.042 m/s from 0.3 to 0.7 m/s and cadence rising with speed.
+
+The policy trains at 0.004 s but transfers to the stock 0.002 s timestep: the
+gait structure is unchanged (93.7% single support, 44 alternations, full
+episodes) and velocity drops 4%, from 0.485 to 0.467 m/s. It is not exploiting
+the coarser integration.
+
 ## Running It
 
 ```bash

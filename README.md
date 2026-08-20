@@ -75,6 +75,24 @@ Evaluate a checkpoint over seeded episodes:
   --episodes 100
 ```
 
+## Unitree G1
+
+A separate walking controller for the Unitree G1 lives in
+`src/humanoid_rl/humanoid_rl/g1/`. It shares no code with the simplified
+robot's reference-gait pipeline: G1 balances on four small contact spheres and
+needs a gait learned against its own dynamics, so there is no hand-designed
+reference and the policy drives the twelve leg joints directly.
+
+Fetch the model, which is not committed here, then train:
+
+```bash
+./scripts/fetch_unitree_model.sh unitree_g1
+./scripts/train_g1_walk.sh --total-timesteps 20000000 --num-envs 8
+```
+
+A 20M-step run walks at 0.487 m/s against a 0.500 m/s command, surviving 20 of
+20 held-out 20-second episodes and covering 9.15 m each. See `docs/g1_walking.md`.
+
 ## Project Layout
 
 - `src/humanoid_rl/humanoid_rl/env.py`: environment, rewards, and gait controller
